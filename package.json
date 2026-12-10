@@ -28,6 +28,7 @@
     "google-tts-api": "^0.0.6",
     "gtts": "^0.2.1",
     "jimp": "^1.6.1",
+    "pdf-lib": "^1.17.1",
     "pm2": "^6.0.14",
     "puppeteer-core": "^24.42.0",
     "qrcode": "^1.5.4",
