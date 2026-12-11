@@ -2,6 +2,7 @@ const config = require("../config");
 
 module.exports = {
     name: "autovoice",
+    description: "Toggle automatic voice responses",
     ownerOnly: true,
 
     run: async ({ sock, msg, args }) => {

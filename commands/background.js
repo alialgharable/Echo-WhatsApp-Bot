@@ -9,6 +9,7 @@ const { downloadContentFromMessage } = require("@whiskeysockets/baileys")
 module.exports = {
     name: "background",
     description: "Remove image background",
+    requiresMedia: true,
 
     run: async ({ sock, msg }) => {
         const jid = msg.key.remoteJid

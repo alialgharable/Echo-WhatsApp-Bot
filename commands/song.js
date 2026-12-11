@@ -30,6 +30,7 @@ function formatError(err, stderr) {
 module.exports = {
     name: 'song',
     description: 'Search and download a song as MP3',
+    requiresMedia: true,
 
     run: async ({ sock, msg, args }) => {
         const jid = msg.key.remoteJid

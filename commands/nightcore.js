@@ -7,6 +7,7 @@ const crypto = require("crypto")
 module.exports = {
     name: "nightcore",
     description: "Nightcore effect",
+    requiresMedia: true,
 
     run: async ({ sock, msg }) => {
         const jid = msg.key.remoteJid
@@ -35,19 +36,33 @@ module.exports = {
 
             fs.writeFileSync(input, buffer)
 
-            exec(
-                `ffmpeg -y -i "${input}" -filter:a "asetrate=44100*1.25,atempo=1.25" "${output}"`,
-                async (err) => {
-                    if (err) throw err
-                    await sock.sendMessage(jid, { audio: fs.readFileSync(output), mimetype: "audio/mpeg" })
-                    fs.unlinkSync(input)
-                    fs.unlinkSync(output)
-                }
-            )
+            await new Promise((res, rej) => {
+                exec(
+                    `ffmpeg -y -i "${input}" -filter:a "asetrate=44100*1.25,atempo=1.25" "${output}"`,
+                    async (err) => {
+                        if (err) rej(err)
+                        else {
+                            await sock.sendMessage(jid, { audio: fs.readFileSync(output), mimetype: "audio/mpeg" })
+                            res()
+                        }
+                    }
+                )
+            })
 
         } catch (e) {
             console.error("NIGHTCORE ERROR:", e)
-            sock.sendMessage(jid, { text: "❌ Failed to apply nightcore" })
+            await sock.sendMessage(jid, { text: "❌ Failed to apply nightcore" })
+        } finally {
+            try {
+                if (fs.existsSync(input)) fs.unlinkSync(input)
+            } catch (cleanupErr) {
+                console.error("NIGHTCORE CLEANUP ERROR (input):", cleanupErr)
+            }
+            try {
+                if (fs.existsSync(output)) fs.unlinkSync(output)
+            } catch (cleanupErr) {
+                console.error("NIGHTCORE CLEANUP ERROR (output):", cleanupErr)
+            }
         }
     }
 }

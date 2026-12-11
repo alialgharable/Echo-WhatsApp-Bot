@@ -17,6 +17,7 @@ const FFMPEG = resolveBinary("ffmpeg.exe", "ffmpeg")
 module.exports = {
     name: "grayscale",
     description: "Convert image to black & white using FFmpeg",
+    requiresMedia: true,
 
     run: async ({ sock, msg }) => {
         const jid = msg.key.remoteJid
@@ -70,14 +71,22 @@ module.exports = {
                 image: fs.readFileSync(outputPath)
             })
 
-            fs.unlinkSync(inputPath)
-            fs.unlinkSync(outputPath)
-
         } catch (err) {
             console.error("GRAYSCALE ERROR:", err)
             await sock.sendMessage(jid, {
                 text: "❌ Failed to convert image."
             })
+        } finally {
+            try {
+                if (fs.existsSync(inputPath)) fs.unlinkSync(inputPath)
+            } catch (cleanupErr) {
+                console.error("GRAYSCALE CLEANUP ERROR (input):", cleanupErr)
+            }
+            try {
+                if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath)
+            } catch (cleanupErr) {
+                console.error("GRAYSCALE CLEANUP ERROR (output):", cleanupErr)
+            }
         }
     }
 }

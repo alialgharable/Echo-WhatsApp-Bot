@@ -3,6 +3,7 @@ const { downloadMediaMessage } = require('@whiskeysockets/baileys')
 module.exports = {
     name: 'video',
     description: 'Resend a replied one time video as a normal video',
+    requiresMedia: true,
 
     run: async ({ sock, msg }) => {
         const ctx = msg.message?.extendedTextMessage?.contextInfo

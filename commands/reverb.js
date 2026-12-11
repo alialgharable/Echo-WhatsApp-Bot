@@ -7,6 +7,7 @@ const crypto = require("crypto")
 module.exports = {
     name: "reverb",
     description: "Add reverb effect to audio",
+    requiresMedia: true,
 
     run: async ({ sock, msg }) => {
         const jid = msg.key.remoteJid
@@ -49,26 +50,38 @@ module.exports = {
             fs.writeFileSync(input, buffer)
 
             // aecho = ffmpeg reverb/echo filter
-            exec(
-                `ffmpeg -y -i "${input}" -filter:a "aecho=0.8:0.9:1000:0.3" "${output}"`,
-                async (err) => {
-                    if (err) throw err
-
-                    await sock.sendMessage(jid, {
-                        audio: fs.readFileSync(output),
-                        mimetype: "audio/mpeg"
-                    })
-
-                    fs.unlinkSync(input)
-                    fs.unlinkSync(output)
-                }
-            )
+            await new Promise((res, rej) => {
+                exec(
+                    `ffmpeg -y -i "${input}" -filter:a "aecho=0.8:0.9:1000:0.3" "${output}"`,
+                    async (err) => {
+                        if (err) rej(err)
+                        else {
+                            await sock.sendMessage(jid, {
+                                audio: fs.readFileSync(output),
+                                mimetype: "audio/mpeg"
+                            })
+                            res()
+                        }
+                    }
+                )
+            })
 
         } catch (e) {
             console.error("REVERB ERROR:", e)
-            sock.sendMessage(jid, {
+            await sock.sendMessage(jid, {
                 text: "❌ Failed to apply reverb"
             })
+        } finally {
+            try {
+                if (fs.existsSync(input)) fs.unlinkSync(input)
+            } catch (cleanupErr) {
+                console.error("REVERB CLEANUP ERROR (input):", cleanupErr)
+            }
+            try {
+                if (fs.existsSync(output)) fs.unlinkSync(output)
+            } catch (cleanupErr) {
+                console.error("REVERB CLEANUP ERROR (output):", cleanupErr)
+            }
         }
     }
 }

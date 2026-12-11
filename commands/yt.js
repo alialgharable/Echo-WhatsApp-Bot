@@ -16,6 +16,7 @@ const YTDLP = resolveBinary("yt-dlp.exe", "yt-dlp")
 module.exports = {
     name: "yt",
     description: "Download YouTube video",
+    requiresMedia: true,
 
     run: async ({ sock, msg, args }) => {
         const jid = msg.key.remoteJid

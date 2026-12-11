@@ -4,25 +4,15 @@ const path = require("path");
 const { globalOwnerOnly, globalGroupOnly, owners } = require("../config");
 const { prefix } = require("../helper_commands/settings");
 const { saveMessage, getLastMessages } = require("../messagestore");
+const { isMediaEnabled } = require("../helper_commands/mediaMode");
 
 const commands = {};
 
-const commandFiles = fs.readdirSync(path.join(__dirname, "../commands"));
+const commandFiles = fs.readdirSync(path.join(__dirname, "../commands"))
+  .filter(f => f.endsWith(".js"));
 for (const file of commandFiles) {
   const command = require(`../commands/${file}`);
   commands[command.name] = command;
-}
-
-const gameFiles = fs.readdirSync(path.join(__dirname, "../commands/games"))
-  .filter(f => f.endsWith(".js"));
-
-for (const file of gameFiles) {
-  try {
-    const command = require(path.join(__dirname, "../commands/games", file));
-    commands[command.name] = command;
-  } catch (err) {
-    console.error("Failed to load game command:", file, err);
-  }
 }
 
 async function isOwner(sock, msg) {
@@ -100,6 +90,17 @@ module.exports = async (sock, msg) => {
 
   const command = commands[commandName];
   if (!command) return;
+
+  // Media mode check - must run BEFORE any command execution
+  // This prevents any media downloads, external requests, or processing
+  if (command.requiresMedia && !isMediaEnabled()) {
+    return sock.sendMessage(msg.key.remoteJid, {
+      text: "❌ Media processing is currently DISABLED.\n\n" +
+            "This command requires downloading or processing media, which is " +
+            "currently blocked.\n\n" +
+            "An owner can re-enable media mode with `.mediaon`."
+    });
+  }
 
   if (!command.ignoreGlobal) {
     if (globalOwnerOnly && !(await isOwner(sock, msg))) {

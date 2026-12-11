@@ -9,14 +9,43 @@ process.on('uncaughtException', err => {
 const {
     default: makeWASocket,
     useMultiFileAuthState,
-    fetchLatestBaileysVersion
+    fetchLatestBaileysVersion,
+    proto
 } = require('@whiskeysockets/baileys')
 
 const qrcode = require('qrcode-terminal')
 const handleMessage = require('./handlers/handleMessage')
 const statusStore = require('./helper_commands/statusStore')
 
+// Initialize sound sticker codec before creating the socket
+// This patches Baileys' protobuf encoding/decoding to support field 134 (audioStickerMessage)
+// Must be done BEFORE makeWASocket() is called to ensure the codec is installed
+let soundStickerCodecInitialized = false;
+async function initializeSoundStickerCodec() {
+    if (soundStickerCodecInitialized) {
+        return true;
+    }
+    try {
+        const { installSoundStickerCodec } = await import('wa-sound-sticker');
+        installSoundStickerCodec(proto);
+        soundStickerCodecInitialized = true;
+        console.log('✅ Sound sticker codec initialized successfully');
+        return true;
+    } catch (err) {
+        console.error('❌ Failed to initialize sound sticker codec:', err);
+        console.error('   Sound sticker feature will be unavailable.');
+        return false;
+    }
+}
+
 async function startBot() {
+    // Initialize sound sticker codec before socket creation
+    // This is CRITICAL: the codec must be installed before any messages are encoded/decoded
+    const codecOk = await initializeSoundStickerCodec();
+    if (!codecOk) {
+        console.warn('⚠️  Sound sticker codec not available. The .soundsticker command will not work.');
+    }
+
     const { state, saveCreds } = await useMultiFileAuthState('./auth')
 
     // 🔥 Fetch latest WhatsApp Web version (IMPORTANT FIX)

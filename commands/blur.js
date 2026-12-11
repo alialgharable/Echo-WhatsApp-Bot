@@ -17,6 +17,7 @@ const FFMPEG = resolveBinary("ffmpeg.exe", "ffmpeg")
 module.exports = {
     name: "blur",
     description: "Blur an image using FFmpeg",
+    requiresMedia: true,
 
     run: async ({ sock, msg }) => {
         const jid = msg.key.remoteJid
@@ -70,14 +71,22 @@ module.exports = {
                 image: fs.readFileSync(outputPath)
             })
 
-            fs.unlinkSync(inputPath)
-            fs.unlinkSync(outputPath)
-
         } catch (err) {
             console.error("BLUR ERROR:", err)
             await sock.sendMessage(jid, {
                 text: "❌ Failed to blur image."
             })
+        } finally {
+            try {
+                if (fs.existsSync(inputPath)) fs.unlinkSync(inputPath)
+            } catch (cleanupErr) {
+                console.error("BLUR CLEANUP ERROR (input):", cleanupErr)
+            }
+            try {
+                if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath)
+            } catch (cleanupErr) {
+                console.error("BLUR CLEANUP ERROR (output):", cleanupErr)
+            }
         }
     }
 }

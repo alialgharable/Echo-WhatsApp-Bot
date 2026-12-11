@@ -8,6 +8,7 @@ module.exports = {
     name: "pdf",
     description: "Convert images to PDF",
     ownerOnly: false,
+    requiresMedia: true,
     groupOnly: false,
 
     async run({ sock, msg, args }) {

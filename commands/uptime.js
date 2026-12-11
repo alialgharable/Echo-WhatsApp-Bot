@@ -25,8 +25,7 @@ module.exports = {
             jid,
             text,
             {
-                enabled: config.autovoice,
-                elevenlabs: config.elevenlabs
+                enabled: config.autovoice
             }
         );
     }
