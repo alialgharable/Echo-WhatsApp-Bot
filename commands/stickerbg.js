@@ -6,6 +6,7 @@ const { downloadMediaMessage } = require("@whiskeysockets/baileys")
 module.exports = {
     name: "stickerbg",
     description: "Convert image to sticker (keep background, fast)",
+    requiresMedia: true,
 
     run: async ({ sock, msg }) => {
         const jid = msg.key.remoteJid

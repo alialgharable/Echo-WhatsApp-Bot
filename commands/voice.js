@@ -3,6 +3,7 @@ const { downloadMediaMessage } = require('@whiskeysockets/baileys')
 module.exports = {
   name: 'voice',
   description: 'Resend a replied one time voice message as a normal voice message',
+  requiresMedia: true,
 
   run: async ({ sock, msg }) => {
     const ctx = msg.message?.extendedTextMessage?.contextInfo

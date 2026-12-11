@@ -3,6 +3,7 @@ const config = require("../config");
 module.exports = {
     name: "getpfp",
     description: "Download the profile picture of a WhatsApp number",
+    requiresMedia: true,
 
     run: async ({ sock, msg, args }) => {
         if (!args.length) {

@@ -6,6 +6,7 @@ const { downloadMediaMessage } = require("@whiskeysockets/baileys");
 module.exports = {
     name: "toimg",
     description: "Convert a sticker to an image",
+    requiresMedia: true,
 
     run: async ({ sock, msg }) => {
         const ctx = msg.message?.extendedTextMessage?.contextInfo;

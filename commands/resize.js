@@ -17,6 +17,7 @@ const FFMPEG = resolveBinary("ffmpeg.exe", "ffmpeg");
 module.exports = {
     name: "resize",
     description: "Resize an image",
+    requiresMedia: true,
 
     run: async ({ sock, msg, args }) => {
         const jid = msg.key.remoteJid;

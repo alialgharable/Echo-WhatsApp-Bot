@@ -1,4 +1,4 @@
-const yts = require("yt-search");
+const yts = require("yt-search/dist/yt-search.min.js");
 
 module.exports = {
     name: "getlink",

@@ -69,8 +69,7 @@ module.exports = {
         msg.key.remoteJid,
         reply,
         {
-          enabled: config.autovoice,
-          elevenlabs: config.elevenlabs
+          enabled: config.autovoice
         }
       );
     } catch (err) {

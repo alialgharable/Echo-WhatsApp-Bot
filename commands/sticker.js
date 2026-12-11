@@ -20,6 +20,7 @@ const FFMPEG = resolveBinary("ffmpeg.exe", "ffmpeg")
 module.exports = {
     name: "sticker",
     description: "Fast image/video sticker using Jimp + FFmpeg",
+    requiresMedia: true,
 
     run: async ({ sock, msg }) => {
         const jid = msg.key.remoteJid

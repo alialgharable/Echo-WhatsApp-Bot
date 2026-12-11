@@ -70,8 +70,7 @@ ${lastTime}
             groupJid,
             statsText,
             {
-                enabled: config.autovoice,
-                elevenlabs: config.elevenlabs
+                enabled: config.autovoice
             }
         );
     }

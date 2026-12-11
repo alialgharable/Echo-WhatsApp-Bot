@@ -7,6 +7,7 @@ const path = require("path")
 module.exports = {
     name: "pitchhigh",
     description: "Increase audio pitch",
+    requiresMedia: true,
 
     run: async ({ sock, msg }) => {
         const jid = msg.key.remoteJid
@@ -42,24 +43,36 @@ module.exports = {
 
             fs.writeFileSync(input, buffer)
 
-            exec(
-                `ffmpeg -y -i "${input}" -af "rubberband=pitch=1.25" "${output}"`,
-                async (err) => {
-                    if (err) throw err
-
-                    await sock.sendMessage(jid, {
-                        audio: fs.readFileSync(output),
-                        mimetype: "audio/mpeg"
-                    })
-
-                    fs.unlinkSync(input)
-                    fs.unlinkSync(output)
-                }
-            )
+            await new Promise((res, rej) => {
+                exec(
+                    `ffmpeg -y -i "${input}" -af "rubberband=pitch=1.25" "${output}"`,
+                    async (err) => {
+                        if (err) rej(err)
+                        else {
+                            await sock.sendMessage(jid, {
+                                audio: fs.readFileSync(output),
+                                mimetype: "audio/mpeg"
+                            })
+                            res()
+                        }
+                    }
+                )
+            })
 
         } catch (e) {
             console.error("PITCH HIGH ERROR:", e)
-            sock.sendMessage(jid, { text: "❌ Failed to edit audio" })
+            await sock.sendMessage(jid, { text: "❌ Failed to edit audio" })
+        } finally {
+            try {
+                if (fs.existsSync(input)) fs.unlinkSync(input)
+            } catch (cleanupErr) {
+                console.error("PITCH HIGH CLEANUP ERROR (input):", cleanupErr)
+            }
+            try {
+                if (fs.existsSync(output)) fs.unlinkSync(output)
+            } catch (cleanupErr) {
+                console.error("PITCH HIGH CLEANUP ERROR (output):", cleanupErr)
+            }
         }
     }
 }

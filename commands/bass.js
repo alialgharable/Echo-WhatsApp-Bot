@@ -7,6 +7,7 @@ const path = require("path")
 module.exports = {
     name: "bass",
     description: "Boost bass (optional strength)",
+    requiresMedia: true,
 
     run: async ({ sock, msg, args }) => {
         const jid = msg.key.remoteJid
@@ -53,24 +54,36 @@ module.exports = {
 
             fs.writeFileSync(input, buffer)
 
-            exec(
-                `ffmpeg -y -i "${input}" -af "bass=g=${gain}:f=100:w=0.6" "${output}"`,
-                async (err) => {
-                    if (err) throw err
-
-                    await sock.sendMessage(jid, {
-                        audio: fs.readFileSync(output),
-                        mimetype: "audio/mpeg"
-                    })
-
-                    fs.unlinkSync(input)
-                    fs.unlinkSync(output)
-                }
-            )
+            await new Promise((res, rej) => {
+                exec(
+                    `ffmpeg -y -i "${input}" -af "bass=g=${gain}:f=100:w=0.6" "${output}"`,
+                    async (err) => {
+                        if (err) rej(err)
+                        else {
+                            await sock.sendMessage(jid, {
+                                audio: fs.readFileSync(output),
+                                mimetype: "audio/mpeg"
+                            })
+                            res()
+                        }
+                    }
+                )
+            })
 
         } catch (e) {
             console.error("BASS ERROR:", e)
-            sock.sendMessage(jid, { text: "❌ Failed to boost bass" })
+            await sock.sendMessage(jid, { text: "❌ Failed to boost bass" })
+        } finally {
+            try {
+                if (fs.existsSync(input)) fs.unlinkSync(input)
+            } catch (cleanupErr) {
+                console.error("BASS CLEANUP ERROR (input):", cleanupErr)
+            }
+            try {
+                if (fs.existsSync(output)) fs.unlinkSync(output)
+            } catch (cleanupErr) {
+                console.error("BASS CLEANUP ERROR (output):", cleanupErr)
+            }
         }
     }
 }

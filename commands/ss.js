@@ -33,6 +33,7 @@ function browshScreenshot(url) {
 module.exports = {
     name: "ss",
     description: "Screenshot a website",
+    requiresMedia: true,
 
     run: async ({ sock, msg, args }) => {
         const jid = msg.key.remoteJid;

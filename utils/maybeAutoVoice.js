@@ -2,7 +2,6 @@ const fs = require("fs");
 const path = require("path");
 const ffmpeg = require("fluent-ffmpeg");
 const gTTS = require("gtts");
-const { ElevenLabsClient } = require("@elevenlabs/elevenlabs-js");
 
 function resolveBinary(winName, unixName) {
     const local = path.join(__dirname, "..", "bin", winName);
@@ -32,33 +31,9 @@ async function googleTTS(text, out) {
     });
 }
 
-async function elevenLabsTTS(text, out, elevenlabs) {
-    const client = new ElevenLabsClient({
-        apiKey: elevenlabs.apiKey
-    });
-
-    const stream = await client.textToSpeech.convert(
-        elevenlabs.voiceId,
-        {
-            text,
-            modelId: "eleven_multilingual_v2",
-            outputFormat: "mp3_44100_128"
-        }
-    );
-
-    const w = fs.createWriteStream(out);
-    stream.pipe(w);
-
-    await new Promise((res, rej) => {
-        w.on("finish", res);
-        w.on("error", rej);
-    });
-}
-
 async function maybeAutoVoice(sock, jid, text, options = {}) {
     const {
-        enabled = false,
-        elevenlabs = null
+        enabled = false
     } = options;
 
     if (!enabled) return;
@@ -72,15 +47,7 @@ async function maybeAutoVoice(sock, jid, text, options = {}) {
     const mp3 = path.join(tempDir, `av_${Date.now()}.mp3`);
     const opus = path.join(tempDir, `av_${Date.now()}.opus`);
 
-    if (elevenlabs?.apiKey) {
-        try {
-            await elevenLabsTTS(clean, mp3, elevenlabs);
-        } catch {
-            await googleTTS(clean, mp3);
-        }
-    } else {
-        await googleTTS(clean, mp3);
-    }
+    await googleTTS(clean, mp3);
 
     await new Promise((res, rej) => {
         ffmpeg(mp3)

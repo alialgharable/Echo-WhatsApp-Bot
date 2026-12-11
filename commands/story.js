@@ -1,4 +1,5 @@
 const config = require("../config");
+const { maybeAutoVoice } = require("../utils/maybeAutoVoice");
 const statusStore = require("../helper_commands/statusStore");
 const { downloadContentFromMessage } = require("@whiskeysockets/baileys");
 const fs = require("fs");
@@ -7,6 +8,7 @@ const path = require("path");
 module.exports = {
     name: "story",
     description: "Fetch WhatsApp story/status safely",
+    requiresMedia: true,
 
     run: async ({ sock, msg, args }) => {
         if (!args.length) {
@@ -56,8 +58,7 @@ module.exports = {
                             : `📌 Text story: "${textStory}"\nNo more stories remaining.`;
                     await sock.sendMessage(msg.key.remoteJid, { text: caption });
                     await maybeAutoVoice(sock, msg.key.remoteJid, caption, {
-                        enabled: config.autovoice,
-                        elevenlabs: config.elevenlabs,
+                        enabled: config.autovoice
                     });
                     return;
                 }
