@@ -10,6 +10,47 @@ const { MockWASocket, createMockMessage, createMockExtendedTextMessage } = requi
 const StopCommand = require('../../commands/stop');
 
 describe('stop command', () => {
+  const originalDeps = { ...StopCommand._deps };
+  let execCalls;
+  let exitCalls;
+
+  // Never run the real "pm2 kill" or exit the test process.
+  before(() => {
+    execCalls = [];
+    exitCalls = [];
+    StopCommand._deps.exec = (cmd) => { execCalls.push(cmd); };
+    StopCommand._deps.exit = (code) => { exitCalls.push(code); };
+    StopCommand._deps.isPm2 = () => false;
+  });
+
+  after(() => {
+    Object.assign(StopCommand._deps, originalDeps);
+  });
+
+  it('should exit the process when not running under pm2', async () => {
+    exitCalls.length = 0;
+    execCalls.length = 0;
+    const sock = new MockWASocket();
+    await StopCommand.run({ sock, msg: createMockMessage({ message: createMockExtendedTextMessage('.stop') }) });
+    assert.deepStrictEqual(exitCalls, [0]);
+    assert.deepStrictEqual(execCalls, []);
+    assert.strictEqual(sock.getAllMessages().length, 1, 'reply is sent before stopping');
+  });
+
+  it('should kill pm2 when running under pm2', async () => {
+    exitCalls.length = 0;
+    execCalls.length = 0;
+    StopCommand._deps.isPm2 = () => true;
+    try {
+      const sock = new MockWASocket();
+      await StopCommand.run({ sock, msg: createMockMessage({ message: createMockExtendedTextMessage('.stop') }) });
+      assert.deepStrictEqual(execCalls, ['pm2 kill']);
+      assert.deepStrictEqual(exitCalls, []);
+    } finally {
+      StopCommand._deps.isPm2 = () => false;
+    }
+  });
+
   it('should send a stop message', async () => {
     const sock = new MockWASocket();
     const msg = createMockMessage({

@@ -22,6 +22,14 @@ module.exports = {
       });
     }
 
+    if (!config.geminiApiKey) {
+      return sock.sendMessage(msg.key.remoteJid, {
+        text:
+          `❌ ${settings.botName}'s AI chat is not configured.\n\n` +
+          "The bot owner needs to set GEMINI_API_KEY in the .env file and restart the bot.",
+      });
+    }
+
     const number = getSenderNumber(msg);
     const userQuestion = args.join(" ");
 

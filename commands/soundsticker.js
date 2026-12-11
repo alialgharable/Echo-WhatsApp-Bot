@@ -1,18 +1,52 @@
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const crypto = require('crypto');
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
+const { getQuoted, buildQuotedMediaMessage } = require('../utils/messageUtils');
+const {
+    ensureFfmpegOnPath,
+    checkBinary,
+    probeMedia,
+    FfprobeUnavailableError,
+    InvalidMediaError,
+} = require('../utils/ffmpeg');
 
-function resolveBinary(winName, unixName) {
-    const local = path.join(__dirname, "..", "bin", winName);
-    if (process.platform === "win32" && fs.existsSync(local)) {
-        return `"${local}"`;
-    }
-    return unixName;
+const MAX_DURATION_SEC = 6;
+// WhatsApp reports e.g. 6.04s for a clip trimmed to "6 seconds"; the library
+// cuts the audio and animation at exactly MAX_DURATION_SEC anyway.
+const DURATION_TOLERANCE_SEC = 0.15;
+const PACK_NAME = 'Echo Sound Stickers';
+const PUBLISHER = 'Echo Bot';
+
+// Indirection so tests can replace network, ffmpeg and library calls.
+const deps = {
+    downloadMediaMessage,
+    probeMedia,
+    checkBinary,
+    loadLibrary: () => import('wa-sound-sticker'),
+};
+
+const MESSAGES = {
+    notVideo: "❌ Reply to a *video* with `.soundsticker`.\n\n" +
+              "Only video messages can be converted to sound stickers.",
+    noQuote: "❌ Reply to a *video* with `.soundsticker`",
+    viewOnce: "🔒 This is a *View Once* video.\n\n" +
+              "View Once media is private by design, so it cannot be turned into a sticker.",
+    noAudio: "❌ This video has no audio.\n\n" +
+             "Sound stickers require a video with sound.",
+    noAudioGif: "❌ This video has no audio — it was sent as a GIF, and WhatsApp GIFs never carry sound.\n\n" +
+                "Sound stickers require a video with sound.",
+    ffmpegMissing: "❌ Sound stickers are unavailable: FFmpeg/FFprobe is not installed on the bot's computer.\n\n" +
+                   "The bot owner needs to install FFmpeg (see SETUP.md). Your video was not checked.",
+    download: "❌ Could not download that video. It may have expired or been deleted — ask for it to be sent again.",
+    invalid: "❌ This video could not be read. It may be corrupted or in an unsupported format.",
+    tooLong: (sec) => `❌ Video is too long (${sec.toFixed(1)}s).\n\n` +
+                      `Sound stickers must be ${MAX_DURATION_SEC} seconds or less.`,
+};
+
+function log(...args) {
+    console.log('[soundsticker]', ...args);
 }
-
-const FFMPEG = resolveBinary("ffmpeg.exe", "ffmpeg");
-const FFPROBE = resolveBinary("ffprobe.exe", "ffprobe");
 
 module.exports = {
     name: 'soundsticker',
@@ -21,143 +55,149 @@ module.exports = {
 
     run: async ({ sock, msg }) => {
         const jid = msg.key.remoteJid;
-        const ctx = msg.message?.extendedTextMessage?.contextInfo;
-        const quoted = ctx?.quotedMessage;
+        const quoted = getQuoted(msg);
 
-        // Validate quoted message
         if (!quoted) {
-            return sock.sendMessage(jid, {
-                text: "❌ Reply to a *video* with `.soundsticker`"
-            });
+            return sock.sendMessage(jid, { text: MESSAGES.noQuote });
+        }
+        if (quoted.viewOnce) {
+            return sock.sendMessage(jid, { text: MESSAGES.viewOnce });
         }
 
-        if (!quoted.videoMessage) {
-            return sock.sendMessage(jid, {
-                text: "❌ Reply to a *video* with `.soundsticker`.\n\n" +
-                      "Only video messages can be converted to sound stickers."
-            });
+        const videoMessage = quoted.message?.videoMessage;
+        if (!videoMessage) {
+            return sock.sendMessage(jid, { text: MESSAGES.notVideo });
         }
 
-        // Construct media message with proper sender info
-        const mediaMsg = {
-            key: {
-                remoteJid: jid,
-                fromMe: false,
-                id: ctx.stanzaId,
-                participant: ctx.participant
-            },
-            message: quoted
-        };
+        // Reject obviously long videos before downloading anything.
+        const declaredSeconds = Number(videoMessage.seconds) || 0;
+        if (declaredSeconds > MAX_DURATION_SEC + 1) {
+            return sock.sendMessage(jid, { text: MESSAGES.tooLong(declaredSeconds) });
+        }
 
-        const tempDir = path.join(__dirname, "../temp");
+        // Check tooling before downloading, and never mistake a missing
+        // ffprobe for "the video has no audio".
+        ensureFfmpegOnPath();
+        const ffprobe = deps.checkBinary('ffprobe');
+        const ffmpeg = deps.checkBinary('ffmpeg');
+        if (!ffprobe.available || !ffmpeg.available) {
+            const missing = [!ffmpeg.available && `ffmpeg (${ffmpeg.command}: ${ffmpeg.error})`,
+                             !ffprobe.available && `ffprobe (${ffprobe.command}: ${ffprobe.error})`]
+                .filter(Boolean).join(', ');
+            console.error(`[soundsticker] FFmpeg tooling unavailable: ${missing}`);
+            return sock.sendMessage(jid, { text: MESSAGES.ffmpegMissing });
+        }
+
+        const tempDir = path.join(__dirname, '..', 'temp');
         fs.mkdirSync(tempDir, { recursive: true });
-
-        // Generate unique temp file names
-        const sourceVideoPath = path.join(tempDir, `soundsticker_src_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.mp4`);
-        let downloadedBuffer;
+        const sourceVideoPath = path.join(tempDir, `soundsticker_src_${crypto.randomBytes(6).toString('hex')}.mp4`);
 
         try {
-            // Download the quoted video
-            downloadedBuffer = await downloadMediaMessage(
-                mediaMsg,
-                "buffer",
-                {},
-                {
-                    logger: sock.logger,
-                    reuploadRequest: sock.updateMediaMessage
+            // 1. Download
+            let videoBuffer;
+            try {
+                videoBuffer = await deps.downloadMediaMessage(
+                    buildQuotedMediaMessage(msg, quoted.ctx, { videoMessage }),
+                    'buffer',
+                    {},
+                    { logger: sock.logger, reuploadRequest: sock.updateMediaMessage }
+                );
+            } catch (err) {
+                console.error('[soundsticker] download failed:', err?.message || err);
+                return sock.sendMessage(jid, { text: MESSAGES.download });
+            }
+            if (!Buffer.isBuffer(videoBuffer) || videoBuffer.length === 0) {
+                console.error('[soundsticker] download returned no data');
+                return sock.sendMessage(jid, { text: MESSAGES.download });
+            }
+
+            fs.writeFileSync(sourceVideoPath, videoBuffer);
+
+            // 2. Probe streams and duration
+            let probe;
+            try {
+                probe = await deps.probeMedia(sourceVideoPath);
+            } catch (err) {
+                if (err instanceof FfprobeUnavailableError || err?.code === 'FFPROBE_UNAVAILABLE') {
+                    console.error('[soundsticker]', err.message);
+                    return sock.sendMessage(jid, { text: MESSAGES.ffmpegMissing });
                 }
+                if (err instanceof InvalidMediaError || err?.code === 'INVALID_MEDIA') {
+                    console.error('[soundsticker]', err.message);
+                    return sock.sendMessage(jid, { text: MESSAGES.invalid });
+                }
+                throw err;
+            }
+
+            log(
+                `probe: ${videoBuffer.length} bytes, mimetype=${videoMessage.mimetype || 'unknown'}, ` +
+                `gif=${Boolean(videoMessage.gifPlayback)}, format=${probe.formatName}, ` +
+                `video streams=${probe.videoStreams}, audio streams=${probe.audioStreams}, ` +
+                `duration=${probe.durationSec.toFixed(2)}s`
             );
 
-            if (!downloadedBuffer || downloadedBuffer.length === 0) {
-                throw new Error('Downloaded video is empty');
+            if (!probe.hasVideo) {
+                return sock.sendMessage(jid, { text: MESSAGES.invalid });
             }
-
-            // Write to temp file for ffprobe inspection
-            fs.writeFileSync(sourceVideoPath, downloadedBuffer);
-
-            // Validate video has audio stream using ffprobe
-            const hasAudio = checkHasAudio(sourceVideoPath);
-            if (!hasAudio) {
+            if (!probe.hasAudio) {
                 return sock.sendMessage(jid, {
-                    text: "❌ This video has no audio.\n\n" +
-                          "Sound stickers require a video with sound."
+                    text: videoMessage.gifPlayback ? MESSAGES.noAudioGif : MESSAGES.noAudio
                 });
             }
-
-            // Validate duration using ffprobe
-            const duration = probeDurationSec(sourceVideoPath);
-            if (!isValidDuration(duration)) {
-                throw new Error(`Invalid duration: ${duration}`);
+            if (!(probe.durationSec > 0)) {
+                return sock.sendMessage(jid, { text: MESSAGES.invalid });
+            }
+            if (probe.durationSec > MAX_DURATION_SEC + DURATION_TOLERANCE_SEC) {
+                return sock.sendMessage(jid, { text: MESSAGES.tooLong(probe.durationSec) });
             }
 
-            if (duration > 6) {
-                return sock.sendMessage(jid, {
-                    text: `❌ Video is too long (${duration.toFixed(1)}s).\n\n` +
-                          "Sound stickers must be 6 seconds or less."
-                });
-            }
+            // 3. Build the sticker (animated WebP + Ogg Opus audio)
+            const {
+                createSoundSticker,
+                buildWhatsAppStickerMeta,
+                injectWhatsAppExif,
+                parseWebpInfo,
+                sendSoundSticker,
+            } = await deps.loadLibrary();
 
-            // Import the library dynamically (ESM)
-            const { createSoundSticker, buildWhatsAppStickerMeta, injectWhatsAppExif, parseWebpInfo } = await import('wa-sound-sticker');
-
-            // Create sound sticker with the library
             const result = await createSoundSticker({
                 filePath: sourceVideoPath,
                 useVideoAudio: true,
-                maxDurationSec: 6,
+                maxDurationSec: MAX_DURATION_SEC,
                 emojis: ['🔊'],
-                packName: 'Echo Sound Stickers',
-                publisher: 'Echo Bot',
+                packName: PACK_NAME,
+                publisher: PUBLISHER,
                 fit: 'contain'
             });
 
-            // Validate the result
-            if (!result.webpBuffer || result.webpBuffer.length === 0) {
-                throw new Error('Failed to create WebP: empty buffer');
-            }
-
-            if (!result.audioBuffer || result.audioBuffer.length === 0) {
-                throw new Error('Failed to extract audio: empty buffer');
-            }
-
+            if (!result?.webpBuffer?.length) throw new Error('Failed to create WebP: empty buffer');
+            if (!result.audioBuffer?.length) throw new Error('Failed to extract audio: empty buffer');
             if (result.audioMimetype !== 'audio/ogg; codecs=opus') {
                 throw new Error(`Invalid audio mimetype: ${result.audioMimetype}`);
             }
-
-            if (!result.isAnimated) {
-                throw new Error('WebP is not animated');
-            }
+            if (!result.isAnimated) throw new Error('WebP is not animated');
 
             // Rebuild EXIF without sound-sha256 for iOS compatibility
-            // The library includes sound-sha256 by default, which breaks iOS playback
+            // (the library includes it by default, which breaks iOS playback).
             const exifMeta = buildWhatsAppStickerMeta({
-                packName: 'Echo Sound Stickers',
-                publisher: 'Echo Bot',
+                packName: PACK_NAME,
+                publisher: PUBLISHER,
                 emojis: ['🔊'],
-                soundSha256: null  // Explicitly exclude for iOS compatibility
+                soundSha256: null
             });
-
-            // Re-inject EXIF without sound-sha256
             const webpWithExif = injectWhatsAppExif(result.webpBuffer, exifMeta, {
                 forceAnimatedDurationMs: Math.round(result.audioSeconds * 1000)
             });
 
-            // Verify the final WebP
             const finalInfo = parseWebpInfo(webpWithExif);
-            if (!finalInfo.isAnimated) {
-                throw new Error('Final WebP is not animated');
-            }
+            if (!finalInfo.isAnimated) throw new Error('Final WebP is not animated');
 
-            // Extract EXIF to verify sound-sha256 is not present
             const exifCheck = extractExifMeta(webpWithExif);
             if (exifCheck && exifCheck['sound-sha256']) {
-                console.warn('⚠️  sound-sha256 found in EXIF, iOS compatibility may be affected');
+                console.warn('[soundsticker] sound-sha256 found in EXIF, iOS compatibility may be affected');
             }
 
-            // Import sendSoundSticker
-            const { sendSoundSticker } = await import('wa-sound-sticker');
-
-            // Send the sound sticker
+            // 4. Send one native sound sticker
             const sendResult = await sendSoundSticker(sock, jid, {
                 webpBuffer: webpWithExif,
                 width: finalInfo.width,
@@ -168,7 +208,7 @@ module.exports = {
                 audioSeconds: result.audioSeconds,
                 audioMimetype: 'audio/ogg; codecs=opus',
                 soundSha256: null,
-                exifMeta: exifMeta,
+                exifMeta,
                 quoted: msg
             });
 
@@ -176,72 +216,25 @@ module.exports = {
                 throw new Error('Failed to send sound sticker');
             }
 
-            console.log(`✅ Sound sticker sent: ${sendResult.messageId}`);
-
+            log(`sent (webp ${webpWithExif.length} bytes, audio ${result.audioBuffer.length} bytes, ${result.audioSeconds}s)`);
         } catch (err) {
-            console.error('SOUNDSTICKER ERROR:', err);
+            console.error('[soundsticker] error:', err?.message || err);
             await sock.sendMessage(jid, {
                 text: `❌ Sound sticker error:\n\n${getUserFriendlyError(err)}`
             });
         } finally {
-            // Cleanup: delete source video
             cleanupFile(sourceVideoPath);
         }
-    }
+    },
+
+    // Exposed for tests
+    _deps: deps,
+    _messages: MESSAGES,
 };
 
-// Helper function to check if video has audio stream
-function checkHasAudio(filePath) {
-    try {
-        const out = execFileSync(
-            FFPROBE,
-            [
-                '-v', 'error',
-                '-select_streams', 'a',
-                '-show_entries', 'stream=codec_type',
-                '-of', 'json',
-                filePath
-            ],
-            { timeout: 15000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
-        );
-
-        const streams = JSON.parse(out).streams || [];
-        return streams.some(s => s.codec_type === 'audio');
-    } catch {
-        return false;
-    }
-}
-
-// Helper function to probe duration
-function probeDurationSec(filePath) {
-    try {
-        const out = execFileSync(
-            FFPROBE,
-            [
-                '-v', 'error',
-                '-show_entries', 'format=duration',
-                '-of', 'default=noprint_wrappers=1:nokey=1',
-                filePath
-            ],
-            { timeout: 15000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
-        ).trim();
-
-        const parsed = parseFloat(out);
-        return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-    } catch {
-        return 0;
-    }
-}
-
-// Helper function to validate duration
-function isValidDuration(duration) {
-    return Number.isFinite(duration) && duration > 0;
-}
-
-// Helper function to extract EXIF metadata from WebP
+// Extract the WhatsApp EXIF JSON from a WebP, if present
 function extractExifMeta(webpBuffer) {
     try {
-        // Simple check for EXIF chunk
         const buf = Buffer.isBuffer(webpBuffer) ? webpBuffer : Buffer.from(webpBuffer);
         if (buf.length < 12 || buf.toString('ascii', 0, 4) !== 'RIFF') {
             return null;
@@ -255,13 +248,11 @@ function extractExifMeta(webpBuffer) {
 
             if (fourcc === 'EXIF' && size >= 26) {
                 const exifData = buf.subarray(offset + 8, dataEnd);
-                // Check for WA tag (0x5741)
                 if (exifData.readUInt16BE(10) === 0x5741) {
                     const len = exifData.readUInt32BE(14);
                     const off = exifData.readUInt32BE(18);
                     if (off + len <= exifData.length) {
-                        const jsonStr = exifData.subarray(off, off + len).toString('utf8');
-                        return JSON.parse(jsonStr);
+                        return JSON.parse(exifData.subarray(off, off + len).toString('utf8'));
                     }
                 }
             }
@@ -274,35 +265,27 @@ function extractExifMeta(webpBuffer) {
     }
 }
 
-// Helper function to get user-friendly error message
 function getUserFriendlyError(err) {
-    const errStr = err.toString().toLowerCase();
+    const errStr = String(err?.message || err).toLowerCase();
 
-    if (errStr.includes('no audio')) {
-        return 'This video has no audio. Sound stickers require a video with sound.';
+    if (errStr.includes('enoent') || errStr.includes('spawn')) {
+        return 'FFmpeg could not be started on the bot computer. The bot owner should check the FFmpeg installation.';
     }
-    if (errStr.includes('too long') || errStr.includes('duration') || errStr.includes('> 6')) {
-        return 'Video is too long. Sound stickers must be 6 seconds or less.';
+    if (errStr.includes('exceeds') || errStr.includes('limit')) {
+        return 'The sticker came out too large for WhatsApp. Try a shorter or simpler video.';
     }
-    if (errStr.includes('ffprobe') || errStr.includes('ffmpeg')) {
+    if (errStr.includes('ffprobe') || errStr.includes('ffmpeg') || errStr.includes('transcode') || errStr.includes('command failed')) {
         return 'Video processing failed. The video format may not be supported.';
     }
-    if (errStr.includes('empty') || errStr.includes('no buffer')) {
+    if (errStr.includes('empty')) {
         return 'Failed to process the video. Please try a different video.';
     }
-    if (errStr.includes('download')) {
-        return 'Failed to download the video. Please try again.';
-    }
-
     return 'An error occurred while creating the sound sticker. Please try again.';
 }
 
-// Helper function to cleanup files safely
 function cleanupFile(filePath) {
     try {
-        if (fs.existsSync(filePath)) {
-            fs.unlinkSync(filePath);
-        }
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
     } catch {
         // Ignore cleanup errors
     }

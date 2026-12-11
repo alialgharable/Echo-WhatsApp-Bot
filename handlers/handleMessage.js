@@ -1,9 +1,10 @@
 const fs = require("fs");
 const path = require("path");
 
-const { globalOwnerOnly, globalGroupOnly, owners } = require("../config");
+const { globalOwnerOnly, globalGroupOnly } = require("../config");
+const { isOwner } = require("../helper_commands/owners");
 const { prefix } = require("../helper_commands/settings");
-const { saveMessage, getLastMessages } = require("../messagestore");
+const { saveMessage } = require("../messagestore");
 const { isMediaEnabled } = require("../helper_commands/mediaMode");
 
 const commands = {};
@@ -13,23 +14,6 @@ const commandFiles = fs.readdirSync(path.join(__dirname, "../commands"))
 for (const file of commandFiles) {
   const command = require(`../commands/${file}`);
   commands[command.name] = command;
-}
-
-async function isOwner(sock, msg) {
-  if (!msg || !msg.key) return false;
-  if (msg.key.fromMe === true) return true;
-
-  const lid =
-    msg.key.participant ||
-    msg.key.remoteJid;
-
-  const store = sock.signalRepository?.lidMapping;
-  if (!store) return false;
-
-  const pn = await store.getPNForLID(lid);
-  if (!pn) return false;
-
-  return owners.includes(pn.split(":")[0]);
 }
 
 function isGroup(msg) {
@@ -69,18 +53,6 @@ module.exports = async (sock, msg) => {
       ts,
       msg.pushName
     );
-  }
-
-  const lid =
-    msg.key.participant || msg.key.remoteJid;
-
-  const phone =
-    await sock.signalRepository?.lidMapping?.getPNForLID(lid);
-
-  if (phone) {
-    const messages = getLastMessages(msg.key.remoteJid, 500);
-
-    console.log(messages);
   }
 
   if (!text.startsWith(prefix)) return;

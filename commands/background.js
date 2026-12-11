@@ -16,7 +16,8 @@ module.exports = {
 
         if (!REMOVE_BG_API_KEY) {
             return sock.sendMessage(jid, {
-                text: "❌ Background service is not configured."
+                text: "❌ Background removal is not configured.\n\n" +
+                      "The bot owner needs to set REMOVE_BG_API_KEY in the .env file and restart the bot."
             })
         }
 

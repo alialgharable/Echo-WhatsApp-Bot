@@ -4,25 +4,8 @@
  * Owner-only
  */
 
-const { owners } = require("../config");
+const { isOwner } = require("../helper_commands/owners");
 const { isMediaEnabled, enableMediaMode } = require("../helper_commands/mediaMode");
-
-/**
- * Check if sender is owner (reuses logic from handleMessage.js)
- */
-async function isOwner(sock, msg) {
-  if (!msg || !msg.key) return false;
-  if (msg.key.fromMe === true) return true;
-
-  const lid = msg.key.participant || msg.key.remoteJid;
-  const store = sock.signalRepository?.lidMapping;
-  if (!store) return false;
-
-  const pn = await store.getPNForLID(lid);
-  if (!pn) return false;
-
-  return owners.includes(pn.split(":")[0]);
-}
 
 module.exports = {
   name: "mediaon",
@@ -32,7 +15,7 @@ module.exports = {
   run: async ({ sock, msg }) => {
     const jid = msg.key.remoteJid;
 
-    // Check owner authorization (reusing handleMessage.js logic)
+    // Defense in depth: the handler already enforces ownerOnly
     const isAuthorized = await isOwner(sock, msg);
     if (!isAuthorized) {
       return sock.sendMessage(jid, {

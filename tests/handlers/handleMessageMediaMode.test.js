@@ -27,11 +27,11 @@ function createTestMediaMode() {
   const testMediaMode = originalMediaMode
     .replace(
       "path.join(__dirname, '../.mediamode')",
-      `path.join('${TEST_TMP_DIR}', '.mediamode')`
+      `path.join(${JSON.stringify(TEST_TMP_DIR)}, '.mediamode')`
     )
     .replace(
       "path.join(__dirname, '../.mediamode.tmp')",
-      `path.join('${TEST_TMP_DIR}', '.mediamode.tmp')`
+      `path.join(${JSON.stringify(TEST_TMP_DIR)}, '.mediamode.tmp')`
     );
   
   const testModulePath = path.join(TEST_TMP_DIR, 'mediaMode.js');

@@ -1,18 +1,15 @@
 const { Octokit } = require("@octokit/rest");
 const config = require("../config");
 
-const octokit = new Octokit({ auth: config.github_auth_token });
+// GITHUB_AUTH_TOKEN is optional: without it the public API is used (60 requests/hour).
+const octokit = new Octokit(
+  config.github_auth_token ? { auth: config.github_auth_token } : {},
+);
 
 const OWNER = "alialgharable";
 const REPO_NAME = "Echo-WhatsApp-Bot";
 
 async function getCommitMessageByNumber(owner, repo, commitNumber) {
-  if (commitNumber < 1) {
-    return sock.sendMessage(msg.key.remoteJid, {
-      text: "❌ Commit Number must be >= 1",
-    });
-  }
-
   const page = Math.ceil(commitNumber / 100);
   const indexInPage = (commitNumber - 1) % 100;
 
@@ -23,15 +20,7 @@ async function getCommitMessageByNumber(owner, repo, commitNumber) {
     page: page,
   });
 
-  const commit = commits[indexInPage];
-
-  if (!commit) {
-    return sock.sendMessage(msg.key.remoteJid, {
-      text: `❌ That many commits don't exist in ${REPO_NAME} repository`,
-    });
-  }
-
-  return commit;
+  return commits[indexInPage] || null;
 }
 
 async function getCommitDetails(owner, repo, sha) {
@@ -65,11 +54,23 @@ module.exports = {
 
     const commit_number = parseInt(args[0], 10);
 
+    if (!Number.isInteger(commit_number) || commit_number < 1) {
+      return sock.sendMessage(msg.key.remoteJid, {
+        text: "❌ Commit Number must be >= 1",
+      });
+    }
+
     const commit = await getCommitMessageByNumber(
       OWNER,
       REPO_NAME,
       commit_number,
     );
+
+    if (!commit) {
+      return sock.sendMessage(msg.key.remoteJid, {
+        text: `❌ That many commits don't exist in ${REPO_NAME} repository`,
+      });
+    }
     const commitdetails = await getCommitDetails(OWNER, REPO_NAME, commit.sha);
     const commit_date = formatDate(commit.commit.author.date);
 

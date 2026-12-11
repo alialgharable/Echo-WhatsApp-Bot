@@ -101,40 +101,18 @@ These can also be modified using in‑chat commands:
 
 ## Installation & Usage
 
-### Requirements
+Full step-by-step guide (Node.js, FFmpeg, `.env`, QR login, troubleshooting): **[SETUP.md](./SETUP.md)**.
 
-- Node.js **18+**
-- Windows
+Quick start (PowerShell):
 
-### Steps
+```powershell
+npm install
+Copy-Item .env.example .env   # only if .env does not exist yet
+notepad .env                  # set OWNERS and any optional API keys
+node index.js                 # or: npm start (runs under pm2)
+```
 
-1. Install dependencies:
-
-   ```bash
-   installDependencies.bat
-   ```
-
-2. Create the `.env` file:
-
-   ```bash
-   create-env.ps1
-   ```
-
-   Follow the instructions shown in the `.env` file.
-
-3. Start the bot:
-
-   ```bash
-   run.bat
-   ```
-
-4. Scan the QR code with WhatsApp (first run only)
-
-5. Stop the bot safely using:
-
-   ```text
-   .stop
-   ```
+Scan the QR code with WhatsApp (first run only), and stop the bot with Ctrl+C, `npm run stop` (pm2) or `.stop` from WhatsApp.
 
 ---
 

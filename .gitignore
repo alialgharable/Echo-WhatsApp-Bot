@@ -11,7 +11,10 @@ temp/
 *.jpg
 
 
+# Secrets / local environment (keep .env.example tracked)
 .env
+.env.*
+!.env.example
 
 memory.json
 cooldown.json
