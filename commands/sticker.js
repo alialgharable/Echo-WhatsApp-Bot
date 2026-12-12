@@ -1,191 +1,240 @@
 const axios = require("axios")
 const FormData = require("form-data")
 const fs = require("fs")
-const path = require("path")
 const sharp = require("sharp")
 const { downloadMediaMessage } = require("@whiskeysockets/baileys")
-const { REMOVE_BG_API_KEY } = require("../config")
-const { runFfmpeg } = require("../utils/ffmpeg")
+const config = require("../config")
+const settings = require("../helper_commands/settings")
+const { runToolAsync, checkBinary } = require("../utils/ffmpeg")
+const { getQuotedMedia, downloadQuotedMedia, createTempWorkspace, MediaError } = require("../utils/mediaFiles")
 
 const STICKER_SIZE = 512
+const MAX_STATIC_BYTES = 98_000       // WhatsApp static sticker limit (~100 KB)
+const MAX_ANIMATED_BYTES = 490_000    // WhatsApp animated sticker limit (~500 KB)
+const MAX_VIDEO_SECONDS = 6
+const MAX_INPUT_BYTES = 30 * 1024 * 1024
+const MAX_META_LENGTH = 60
+
+// Quality ladders: try the best quality first, step down until the size limit fits.
+const STATIC_QUALITIES = [80, 65, 50, 35, 20]
+const ANIMATED_PRESETS = [ // [side, fps, quality]
+    [512, 15, 60],
+    [512, 12, 45],
+    [512, 10, 30],
+    [384, 10, 30],
+    [320, 8, 25],
+]
+
+// Indirection so tests can replace network calls.
+const deps = {
+    downloadMediaMessage,
+    loadStickerLib: () => import("wa-sound-sticker"),
+    removeBackground: (buffer) => removeBackground(buffer),
+}
 
 /**
- * Image -> 512x512 WebP sticker, aspect ratio kept, transparent padding.
- * (Replaces the Jimp v0 code, which cannot run on the installed jimp 1.x.)
+ * Parse `.sticker [crop] [nobg] [Pack name | Author]`.
  */
+function parseOptions(args) {
+    const words = [...args]
+    const opts = { crop: false, nobg: false }
+    while (words.length && ["crop", "nobg"].includes(words[0].toLowerCase())) {
+        opts[words.shift().toLowerCase()] = true
+    }
+    const rest = words.join(" ").trim()
+    const [pack, author] = rest ? rest.split("|").map(s => s.trim().slice(0, MAX_META_LENGTH)) : []
+    opts.packName = pack || `${settings.botName || "Echo"} Stickers`
+    opts.publisher = author || settings.botName || "Echo"
+    return opts
+}
+
+function resizeOptions(crop) {
+    return {
+        fit: crop ? "cover" : "contain",
+        position: "centre",
+        background: { r: 0, g: 0, b: 0, alpha: 0 }
+    }
+}
+
+/**
+ * Image (static or animated) -> WebP sticker within WhatsApp's size limits.
+ * @returns {Promise<{ webp: Buffer, animated: boolean }>}
+ */
+async function imageToSticker(buffer, { crop = false } = {}) {
+    const meta = await sharp(buffer, { failOn: "none", animated: true }).metadata()
+    const animated = (meta.pages || 1) > 1
+
+    if (animated) {
+        for (const [side, , q] of ANIMATED_PRESETS) {
+            const webp = await sharp(buffer, { failOn: "none", animated: true })
+                .resize(side, side, resizeOptions(crop))
+                .webp({ quality: q, effort: 4, loop: 0 })
+                .toBuffer()
+            if (webp.length <= MAX_ANIMATED_BYTES) return { webp, animated: true }
+        }
+        throw new MediaError("too_large", "❌ That animation is too large for a sticker even at low quality. Try a shorter clip.")
+    }
+
+    let webp
+    for (const q of STATIC_QUALITIES) {
+        webp = await sharp(buffer, { failOn: "none" })
+            .rotate() // respect EXIF orientation
+            .resize(STICKER_SIZE, STICKER_SIZE, resizeOptions(crop))
+            .webp({ quality: q, effort: 4 })
+            .toBuffer()
+        if (webp.length <= MAX_STATIC_BYTES) break
+    }
+    return { webp, animated: false }
+}
+
+/** Back-compat helper used by tests: static image -> sticker WebP buffer. */
 async function imageToStickerWebp(buffer) {
-    return sharp(buffer, { failOn: "none" })
-        .rotate() // respect EXIF orientation
-        .resize(STICKER_SIZE, STICKER_SIZE, {
-            fit: "contain",
-            background: { r: 0, g: 0, b: 0, alpha: 0 }
-        })
-        .webp({ quality: 70 })
-        .toBuffer()
+    return (await imageToSticker(buffer)).webp
 }
 
-function ffmpegAsync(args) {
-    return new Promise((res, rej) => {
-        runFfmpeg(args, (e, _, stderr) => {
-            if (e) rej(new Error(String(stderr || e.message).split(/\r?\n/).filter(Boolean).pop() || "ffmpeg failed"))
-            else res()
-        })
+/**
+ * Video/GIF -> animated WebP sticker (first 6 s), aspect ratio kept.
+ */
+async function videoToSticker(inputPath, ws, { crop = false } = {}) {
+    for (const [side, fps, q] of ANIMATED_PRESETS) {
+        const out = ws.file(`anim_${side}_${q}.webp`)
+        const scale = crop
+            ? `scale=${side}:${side}:force_original_aspect_ratio=increase,crop=${side}:${side}`
+            : `scale=${side}:${side}:force_original_aspect_ratio=decrease,pad=${side}:${side}:(ow-iw)/2:(oh-ih)/2:color=0x00000000`
+        await runToolAsync("ffmpeg", [
+            "-y", "-hide_banner", "-loglevel", "error",
+            "-t", String(MAX_VIDEO_SECONDS), "-i", inputPath,
+            "-an", "-vf", `fps=${fps},${scale},format=yuva420p`,
+            "-c:v", "libwebp", "-quality", String(q), "-compression_level", "4",
+            "-loop", "0",
+            out
+        ], { timeout: 2 * 60 * 1000 })
+        const webp = fs.readFileSync(out)
+        if (webp.length <= MAX_ANIMATED_BYTES) return { webp, animated: true }
+    }
+    throw new MediaError("too_large", "❌ That video is too detailed for a sticker even at low quality. Try a shorter or simpler clip.")
+}
+
+/** Decode formats sharp cannot read (e.g. HEIC on some builds) via FFmpeg, then convert. */
+async function imageViaFfmpeg(inputPath, ws, opts) {
+    const png = ws.file("decoded.png")
+    await runToolAsync("ffmpeg", ["-y", "-hide_banner", "-loglevel", "error", "-i", inputPath, "-frames:v", "1", png],
+        { timeout: 60 * 1000 })
+    return imageToSticker(fs.readFileSync(png), opts)
+}
+
+async function removeBackground(buffer) {
+    const formData = new FormData()
+    formData.append("image_file", buffer, { filename: "input.png", contentType: "image/png" })
+    formData.append("size", "auto")
+    const response = await axios.post("https://api.remove.bg/v1.0/removebg", formData, {
+        headers: { ...formData.getHeaders(), "X-Api-Key": config.REMOVE_BG_API_KEY },
+        responseType: "arraybuffer",
+        timeout: 60000
     })
+    return Buffer.from(response.data)
 }
 
-// Indirection so tests can replace the network download.
-const deps = { downloadMediaMessage }
+/** Add WhatsApp sticker metadata (pack, author, emoji). Never fails the sticker. */
+async function addMetadata(webp, { packName, publisher, animated }) {
+    try {
+        const lib = await deps.loadStickerLib()
+        const meta = lib.buildWhatsAppStickerMeta({ packName, publisher, emojis: ["✨"] })
+        return lib.injectWhatsAppExif(webp, meta)
+    } catch (err) {
+        console.error("STICKER: metadata could not be added:", err?.message || err)
+        return webp
+    }
+}
 
 module.exports = {
     name: "sticker",
-    description: "Convert an image or short video into a sticker",
+    description: "Image/video/GIF to sticker. Options: crop, nobg, Pack | Author",
     requiresMedia: true,
 
-    run: async ({ sock, msg }) => {
+    run: async ({ sock, msg, args = [] }) => {
         const jid = msg.key.remoteJid
-        const ctx = msg.message?.extendedTextMessage?.contextInfo
-        const quoted = ctx?.quotedMessage
+        const opts = parseOptions(args)
 
-        if (!quoted?.imageMessage && !quoted?.videoMessage) {
+        const found = getQuotedMedia(msg, ["image", "video", "sticker"])
+        if (found?.viewOnce) {
+            return sock.sendMessage(jid, { text: "🔒 View Once media is private by design and cannot be turned into a sticker." })
+        }
+        if (!found) {
             return sock.sendMessage(jid, {
-                text: "❌ Reply to an *image or video* with `.sticker`"
+                text: "❌ Reply to an *image or video* with `.sticker`\n\n" +
+                      "Options: `.sticker crop` (fill the square), `.sticker nobg` (remove background), " +
+                      "`.sticker My Pack | Me` (pack name and author)"
             })
         }
 
-        const mediaMsg = {
-            key: {
-                remoteJid: jid,
-                fromMe: false,
-                id: ctx.stanzaId,
-                participant: ctx.participant
-            },
-            message: quoted
+        if (opts.nobg) {
+            if (found.kind !== "image") {
+                return sock.sendMessage(jid, { text: "❌ `nobg` only works on images." })
+            }
+            if (!config.REMOVE_BG_API_KEY) {
+                return sock.sendMessage(jid, {
+                    text: "❌ Background removal is not configured.\n\nThe bot owner needs to set REMOVE_BG_API_KEY in the .env file and restart the bot."
+                })
+            }
         }
 
-        const tempDir = path.join(__dirname, "../temp")
-        fs.mkdirSync(tempDir, { recursive: true })
+        const ws = createTempWorkspace("sticker")
+        try {
+            const buffer = await downloadQuotedMedia({ sock, msg, found, maxBytes: MAX_INPUT_BYTES, download: deps.downloadMediaMessage })
+            let result
 
-        if (quoted.imageMessage) {
-            try {
-                const imgBuffer = await deps.downloadMediaMessage(
-                    mediaMsg,
-                    "buffer",
-                    {},
-                    {
-                        logger: sock.logger,
-                        reuploadRequest: sock.updateMediaMessage
+            if (found.kind === "video") {
+                if (!checkBinary("ffmpeg").available) {
+                    return sock.sendMessage(jid, { text: "❌ Video stickers are unavailable: FFmpeg is not installed on the bot computer." })
+                }
+                const inputPath = ws.file("input")
+                fs.writeFileSync(inputPath, buffer)
+                result = await videoToSticker(inputPath, ws, opts)
+            } else {
+                let source = buffer
+                if (opts.nobg) {
+                    try {
+                        source = await deps.removeBackground(buffer)
+                    } catch (err) {
+                        console.error("STICKER: remove.bg failed:", err?.response?.status || err?.message || err)
+                        return sock.sendMessage(jid, { text: "❌ Background removal failed. Please try again later." })
                     }
-                )
-
-                let stickerBuffer = null
+                }
                 try {
-                    stickerBuffer = await imageToStickerWebp(imgBuffer)
-                } catch (convertErr) {
-                    console.error("STICKER: local image conversion failed:", convertErr?.message || convertErr)
+                    result = await imageToSticker(source, opts)
+                } catch (err) {
+                    if (err instanceof MediaError) throw err
+                    console.error("STICKER: sharp could not decode image, trying FFmpeg:", err?.message || err)
+                    if (!checkBinary("ffmpeg").available) throw err
+                    const inputPath = ws.file("input")
+                    fs.writeFileSync(inputPath, source)
+                    result = await imageViaFfmpeg(inputPath, ws, opts)
                 }
-
-                if (stickerBuffer) {
-                    await sock.sendMessage(jid, { sticker: stickerBuffer })
-                    return
-                }
-
-                if (!REMOVE_BG_API_KEY) {
-                    return sock.sendMessage(jid, {
-                        text: "❌ This image format could not be converted to a sticker. Try sending it as a normal photo (JPEG/PNG)."
-                    })
-                }
-
-                const inputPng = path.join(tempDir, `img_${Date.now()}.png`)
-                const outputWebp = path.join(tempDir, `sticker_${Date.now()}.webp`)
-
-                const formData = new FormData()
-                formData.append("image_file", imgBuffer, {
-                    filename: "input.png",
-                    contentType: "image/png"
-                })
-                formData.append("size", "auto")
-
-                const response = await axios.post(
-                    "https://api.remove.bg/v1.0/removebg",
-                    formData,
-                    {
-                        headers: {
-                            ...formData.getHeaders(),
-                            "X-Api-Key": REMOVE_BG_API_KEY
-                        },
-                        responseType: "arraybuffer",
-                        timeout: 60000
-                    }
-                )
-
-                fs.writeFileSync(inputPng, response.data)
-
-                await ffmpegAsync([
-                    "-y", "-i", inputPng,
-                    "-vf", "scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000",
-                    "-c:v", "libwebp", "-q:v", "70", "-pix_fmt", "yuva420p",
-                    outputWebp
-                ])
-
-                await sock.sendMessage(jid, {
-                    sticker: fs.readFileSync(outputWebp)
-                })
-
-                fs.unlinkSync(inputPng)
-                fs.unlinkSync(outputWebp)
-
-            } catch (err) {
-                console.error("STICKER: image sticker failed:", err?.message || err)
-                await sock.sendMessage(jid, {
-                    text: "❌ Could not create the sticker from this image. Please try again or use a different image."
-                })
-            }
-            return
-        }
-
-        if (quoted.videoMessage) {
-            const inputPath = path.join(tempDir, `vid_${Date.now()}.mp4`)
-            const outputPath = path.join(tempDir, `sticker_${Date.now()}.webp`)
-
-            try {
-                const videoBuffer = await deps.downloadMediaMessage(
-                    mediaMsg,
-                    "buffer",
-                    {},
-                    {
-                        logger: sock.logger,
-                        reuploadRequest: sock.updateMediaMessage
-                    }
-                )
-
-                fs.writeFileSync(inputPath, videoBuffer)
-
-                await ffmpegAsync([
-                    "-y", "-t", "6",
-                    "-i", inputPath,
-                    "-vf", "scale=512:512,fps=12,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000",
-                    "-c:v", "libwebp", "-q:v", "70", "-pix_fmt", "yuva420p",
-                    "-loop", "0",
-                    outputPath
-                ])
-
-                await sock.sendMessage(jid, {
-                    sticker: fs.readFileSync(outputPath)
-                })
-
-            } catch (err) {
-                console.error("STICKER: video sticker failed:", err?.message || err)
-                await sock.sendMessage(jid, {
-                    text: "❌ Could not create the sticker from this video. Please try a shorter or different video."
-                })
             }
 
-            if (fs.existsSync(inputPath)) fs.unlinkSync(inputPath)
-            if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath)
+            const sticker = await addMetadata(result.webp, { ...opts, animated: result.animated })
+            await sock.sendMessage(jid, { sticker }, { quoted: msg })
+        } catch (err) {
+            if (err instanceof MediaError) {
+                return sock.sendMessage(jid, { text: err.userMessage })
+            }
+            console.error("STICKER: failed:", err?.message || err)
+            await sock.sendMessage(jid, {
+                text: found.kind === "video"
+                    ? "❌ Could not create the sticker from this video. Please try a shorter or different video."
+                    : "❌ Could not create the sticker from this image. Please try again or use a different image."
+            })
+        } finally {
+            ws.cleanup()
         }
     },
 
     // Exposed for tests
     _deps: deps,
-    _imageToStickerWebp: imageToStickerWebp
+    _imageToStickerWebp: imageToStickerWebp,
+    _imageToSticker: imageToSticker,
+    _parseOptions: parseOptions,
+    MAX_STATIC_BYTES,
+    MAX_ANIMATED_BYTES,
 }

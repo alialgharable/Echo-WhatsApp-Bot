@@ -7,8 +7,8 @@
  *
  * Variables (see .env.example and SETUP.md):
  *   OWNERS            recommended  Comma-separated owner phone numbers, digits with country code.
- *   GEMINI_API_KEY    optional     Enables the .ask<botname> AI command (default .askecho).
- *   REMOVE_BG_API_KEY optional     Enables .background and the remove.bg fallback of .sticker.
+ *   GEMINI_API_KEY    optional     Enables .ask<botname> (default .askecho) and .transcribe.
+ *   REMOVE_BG_API_KEY optional     Enables .background and ".sticker nobg" (background removal).
  *   FFMPEG_PATH       optional     Full path to ffmpeg(.exe) if it is not on PATH or in ./bin.
  *   FFPROBE_PATH      optional     Full path to ffprobe(.exe) if it is not on PATH or in ./bin.
  */
@@ -106,11 +106,11 @@ function validateConfig() {
   };
 
   if (!features.gemini) {
-    warnings.push("GEMINI_API_KEY is not set: the AI chat command (.askecho) is disabled.");
+    warnings.push("GEMINI_API_KEY is not set: AI chat (.askecho) and voice transcription (.transcribe) are disabled.");
   }
   if (!features.removeBg) {
     warnings.push(
-      "REMOVE_BG_API_KEY is not set: .background is disabled and .sticker cannot use the remove.bg fallback."
+      "REMOVE_BG_API_KEY is not set: .background and \".sticker nobg\" (background removal) are disabled."
     );
   }
 

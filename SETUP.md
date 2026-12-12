@@ -58,8 +58,8 @@ notepad .env
 | Variable | Required? | What it does | Where to get it |
 | --- | --- | --- | --- |
 | `OWNERS` | Recommended | Numbers allowed to run owner-only commands (`.mediaon`, `.mediaoff`, `.stop`, `.restart`, `.setprefix`, `.setname`, `.autovoice`, ...). The account the bot is logged in as is always an owner. | Your WhatsApp number(s) |
-| `GEMINI_API_KEY` | Optional | Enables the AI chat command `.ask<botname>` (`.askecho` by default). Without it the command replies that AI chat is not configured. | <https://aistudio.google.com/app/apikey> |
-| `REMOVE_BG_API_KEY` | Optional | Enables `.background` (remove an image's background) and the remove.bg fallback of `.sticker`. Without it `.background` replies that it is not configured; `.sticker` still works through local conversion. | <https://www.remove.bg/api> → *API Keys* |
+| `GEMINI_API_KEY` | Optional | Enables the AI chat command `.ask<botname>` (`.askecho` by default) and `.transcribe` (speech to text). Without it both reply that they are not configured. | <https://aistudio.google.com/app/apikey> |
+| `REMOVE_BG_API_KEY` | Optional | Enables `.background` (remove an image's background) and `.sticker nobg`. Without it both reply that background removal is not configured; plain `.sticker` works locally. | <https://www.remove.bg/api> → *API Keys* |
 | `FFMPEG_PATH`, `FFPROBE_PATH` | Optional | Full paths to `ffmpeg.exe` / `ffprobe.exe` if they are not on PATH or in `bin\`. | — |
 
 ### Owner number format
@@ -127,7 +127,19 @@ See running pm2 processes with `npx pm2 list`, logs with `npx pm2 logs whatsapp-
 The bot's replies distinguish the cases: *FFmpeg/FFprobe is not installed*, *this video has no audio*,
 *video could not be read (corrupted/unsupported)*, *too long*, and *could not download*.
 
-## 8. Testing `.photo` and `.soundsticker` in WhatsApp
+## 8. Media commands
+
+Reply to a message with the command. View Once media is always refused.
+
+| Command | What it does | Limits |
+| --- | --- | --- |
+| `.transcribe` | Voice note / audio / video → text (Gemini, needs `GEMINI_API_KEY`) | 10 min, 25 MB, one request per user every 15 s |
+| `.convert <format>` | Audio: `mp3`, `voice`, `ogg`, `wav`, `m4a` · Video: `mp4`, `gif` · Image: `jpg`, `png`, `webp` | 50 MB input; mp4/gif inputs ≤ 3 min (gif keeps the first 15 s); wav ≤ 5 min |
+| `.toaudio [voice]` | Extract a video's audio as MP3 (or as a voice note) | as `.convert mp3` |
+| `.qr <text>` | QR code from text or a link, or reply to a message with `.qr` | about 2,300 characters |
+| `.sticker [crop] [nobg] [Pack \| Author]` | Image, GIF, video (first 6 s) or image/video file → sticker with pack metadata. `crop` fills the square, `nobg` removes the background (needs `REMOVE_BG_API_KEY`) | 30 MB input |
+
+## 9. Testing `.photo` and `.soundsticker` in WhatsApp
 
 Automated tests (`npm test`) use a mock WhatsApp socket and do not prove the real WhatsApp flow.
 After starting the bot, check these by hand in a chat with the bot:
@@ -144,7 +156,7 @@ After starting the bot, check these by hand in a chat with the bot:
 3. Reply to a video longer than 6 s → "Video is too long".
 4. Temporarily set `FFPROBE_PATH=C:\nope\ffprobe.exe` in `.env`, restart, try again → "FFmpeg/FFprobe is not installed" (not "no audio"). Remove the line afterwards.
 
-## 9. Running the automated tests
+## 10. Running the automated tests
 
 ```powershell
 npm test
