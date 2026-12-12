@@ -2,7 +2,10 @@ const puppeteer = require("puppeteer-core");
 const { execFile } = require("child_process");
 const fs = require("fs");
 const path = require("path");
-const os = require("os");
+const { checkPublicUrl } = require("../utils/urlSafety");
+
+// Indirection so tests can avoid launching a browser or touching the network.
+const deps = { puppeteer, checkPublicUrl, browshScreenshot: (url) => browshScreenshot(url) };
 
 function isTermux() {
     return (
@@ -37,13 +40,21 @@ module.exports = {
 
     run: async ({ sock, msg, args }) => {
         const jid = msg.key.remoteJid;
-        const url = args[0];
+        const input = args[0];
 
-        if (!url) {
+        if (!input) {
             return sock.sendMessage(jid, {
                 text: "❌ Usage: .ss <url>"
             });
         }
+
+        // Only public http(s) sites: never localhost, the router or other
+        // devices on the owner's network.
+        const check = await deps.checkPublicUrl(input);
+        if (!check.ok) {
+            return sock.sendMessage(jid, { text: `❌ ${check.reason}` });
+        }
+        const url = check.url;
 
         await sock.sendMessage(jid, {
             text: "📸 Taking screenshot..."
@@ -53,7 +64,7 @@ module.exports = {
 
         try {
 
-            browser = await puppeteer.launch({
+            browser = await deps.puppeteer.launch({
                 executablePath: isTermux()
                     ? "/data/data/com.termux/files/usr/bin/chromium-browser"
                     : "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
@@ -68,6 +79,32 @@ module.exports = {
             });
 
             const page = await browser.newPage();
+
+            // Re-check every request the page makes (redirects, frames, images,
+            // scripts) so a public page cannot pull in a private address.
+            const hostVerdicts = new Map();
+            await page.setRequestInterception(true);
+            page.on("request", async (request) => {
+                try {
+                    const reqUrl = new URL(request.url());
+                    if (reqUrl.protocol === "data:" || reqUrl.protocol === "blob:") {
+                        return request.continue();
+                    }
+                    if (reqUrl.protocol !== "http:" && reqUrl.protocol !== "https:") {
+                        return request.abort("blockedbyclient");
+                    }
+                    const origin = reqUrl.origin;
+                    if (!hostVerdicts.has(origin)) {
+                        hostVerdicts.set(origin, deps.checkPublicUrl(origin).then((r) => r.ok));
+                    }
+                    return (await hostVerdicts.get(origin))
+                        ? request.continue()
+                        : request.abort("blockedbyclient");
+                } catch {
+                    try { await request.abort("blockedbyclient"); } catch { }
+                }
+            });
+
             await page.goto(url, {
                 waitUntil: "networkidle2",
                 timeout: 30000
@@ -87,7 +124,7 @@ module.exports = {
             }
 
             try {
-                const buffer = await browshScreenshot(url);
+                const buffer = await deps.browshScreenshot(url);
 
                 return sock.sendMessage(jid, {
                     image: buffer,
@@ -95,22 +132,16 @@ module.exports = {
                 });
 
             } catch (fallbackErr) {
-
-                const errorMsg =
-                    `❌ *Screenshot failed*\n\n` +
-                    `🌐 URL: ${url}\n` +
-                    `🖥 Platform: ${isTermux() ? "Termux" : os.platform()}\n\n` +
-                    `🧨 Puppeteer error:\n` +
-                    "```" +
-                    (puppeteerErr.stack || puppeteerErr.message).slice(0, 1500) +
-                    "```\n\n" +
-                    `🧨 Browsh error:\n` +
-                    "```" +
-                    (fallbackErr.stack || fallbackErr.message).slice(0, 1500) +
-                    "```";
-
-                return sock.sendMessage(jid, { text: errorMsg });
+                // Details go to the console only: stack traces contain local paths.
+                console.error("SS: puppeteer failed:", puppeteerErr?.message || puppeteerErr);
+                console.error("SS: browsh fallback failed:", fallbackErr?.message || fallbackErr);
+                return sock.sendMessage(jid, {
+                    text: "❌ Screenshot failed. The site may be unreachable, or no supported browser is installed on the bot computer."
+                });
             }
         }
-    }
+    },
+
+    // Exposed for tests
+    _deps: deps
 };

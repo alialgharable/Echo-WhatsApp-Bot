@@ -60,7 +60,6 @@ notepad .env
 | `OWNERS` | Recommended | Numbers allowed to run owner-only commands (`.mediaon`, `.mediaoff`, `.stop`, `.restart`, `.setprefix`, `.setname`, `.autovoice`, ...). The account the bot is logged in as is always an owner. | Your WhatsApp number(s) |
 | `GEMINI_API_KEY` | Optional | Enables the AI chat command `.ask<botname>` (`.askecho` by default). Without it the command replies that AI chat is not configured. | <https://aistudio.google.com/app/apikey> |
 | `REMOVE_BG_API_KEY` | Optional | Enables `.background` (remove an image's background) and the remove.bg fallback of `.sticker`. Without it `.background` replies that it is not configured; `.sticker` still works through local conversion. | <https://www.remove.bg/api> → *API Keys* |
-| `GITHUB_AUTH_TOKEN` | Optional | `.changelog` works without it (60 GitHub requests/hour); a token raises the limit. No scopes needed. | <https://github.com/settings/personal-access-tokens> |
 | `FFMPEG_PATH`, `FFPROBE_PATH` | Optional | Full paths to `ffmpeg.exe` / `ffprobe.exe` if they are not on PATH or in `bin\`. | — |
 
 ### Owner number format
@@ -153,5 +152,5 @@ npm test
 
 ## Removed features
 
-The game commands, the ElevenLabs integration and `.summary` were removed on purpose. Google TTS (`.tts`),
+The game commands, the ElevenLabs integration, `.summary` and `.changelog` (with its GitHub token setting) were removed on purpose. Google TTS (`.tts`),
 the intro voice and auto-voice remain.

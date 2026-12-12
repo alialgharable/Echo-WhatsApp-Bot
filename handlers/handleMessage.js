@@ -6,6 +6,7 @@ const { isOwner } = require("../helper_commands/owners");
 const { prefix } = require("../helper_commands/settings");
 const { saveMessage } = require("../messagestore");
 const { isMediaEnabled } = require("../helper_commands/mediaMode");
+const { getQuoted } = require("../utils/messageUtils");
 
 const commands = {};
 
@@ -71,6 +72,16 @@ module.exports = async (sock, msg) => {
             "This command requires downloading or processing media, which is " +
             "currently blocked.\n\n" +
             "An owner can re-enable media mode with `.mediaon`."
+    });
+  }
+
+  // View Once protection for every media command: View Once media is never
+  // downloaded, converted (stickers, effects, ...) or resent. Commands that
+  // resend media also check this themselves.
+  if (command.requiresMedia && getQuoted(msg)?.viewOnce) {
+    return sock.sendMessage(msg.key.remoteJid, {
+      text: "🔒 That is *View Once* media.\n\n" +
+            "View Once media is private by design, so Echo will not download, convert or resend it."
     });
   }
 

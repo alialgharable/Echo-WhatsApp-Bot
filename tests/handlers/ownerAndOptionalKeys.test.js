@@ -64,11 +64,4 @@ describe('optional API keys', () => {
             delete require.cache[require.resolve('../../commands/background')];
         }
     });
-
-    it('.changelog should reject invalid commit numbers without crashing', async () => {
-        const changelog = require('../../commands/changelog');
-        const sock = new MockWASocket();
-        await changelog.run({ sock, msg: textMessage('.changelog 0'), args: ['0'] });
-        assert.ok(sock.getLastMessage().content.text.includes('must be >= 1'));
-    });
 });

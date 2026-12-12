@@ -1,17 +1,11 @@
-const { exec } = require('child_process')
 const fs = require('fs')
 const path = require('path')
+const { runTool } = require('../utils/ffmpeg')
 
-const YTDLP = resolveBinary('yt-dlp.exe', 'yt-dlp')
-const FFMPEG = resolveBinary('ffmpeg.exe', 'ffmpeg')
+const MAX_QUERY_LENGTH = 200
 
-function resolveBinary(winName, unixName) {
-    const winLocal = path.join(__dirname, '..', 'bin', winName)
-    if (process.platform === 'win32' && fs.existsSync(winLocal)) {
-        return winLocal
-    }
-    return unixName
-}
+// Indirection so tests can check the exact arguments without running yt-dlp.
+const deps = { runTool }
 
 function formatError(err, stderr) {
     return (
@@ -41,7 +35,12 @@ module.exports = {
             })
         }
 
-        const query = args.join(' ')
+        const query = args.join(' ').trim()
+        if (query.length > MAX_QUERY_LENGTH) {
+            return sock.sendMessage(jid, {
+                text: `❌ Song name is too long (max ${MAX_QUERY_LENGTH} characters).`
+            })
+        }
         const baseName = `song_${Date.now()}`
         const tmpDir = path.join(__dirname, '../tmp')
         const outputTemplate = path.join(tmpDir, `${baseName}.%(ext)s`)
@@ -52,19 +51,21 @@ module.exports = {
             text: '🎵 Searching and downloading...'
         })
 
-        const isWin = process.platform === 'win32'
-        const ytdlpCmd = isWin ? `"${YTDLP}"` : YTDLP
+        // Argument list, no shell: the search text can never run commands.
+        // "--" ends option parsing and the "ytsearch1:" prefix keeps the
+        // text from being read as a yt-dlp option (e.g. "--exec").
+        const ytdlpArgs = [
+            '-x', '--audio-format', 'mp3',
+            '--audio-quality', '0',
+            '--no-playlist',
+            '-o', outputTemplate,
+            '--',
+            `ytsearch1:${query}`
+        ]
 
-        const cmd =
-            `${ytdlpCmd} -x --audio-format mp3 ` +
-            `--audio-quality 0 ` +
-            `--no-playlist ` +
-            `--default-search ytsearch1 ` +
-            `-o "${outputTemplate}" ` +
-            `"${query}"`
-
-        exec(
-            cmd,
+        deps.runTool(
+            'yt-dlp',
+            ytdlpArgs,
             {
                 windowsHide: true,
                 timeout: 1000 * 60 * 3,
@@ -122,5 +123,8 @@ module.exports = {
                 }
             }
         )
-    }
+    },
+
+    // Exposed for tests
+    _deps: deps
 }

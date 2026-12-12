@@ -1,6 +1,6 @@
 // commands/pitchhigh.js
 const { downloadMediaMessage } = require("@whiskeysockets/baileys")
-const { exec } = require("child_process")
+const { runFfmpeg } = require("../utils/ffmpeg")
 const fs = require("fs")
 const path = require("path")
 
@@ -44,8 +44,7 @@ module.exports = {
             fs.writeFileSync(input, buffer)
 
             await new Promise((res, rej) => {
-                exec(
-                    `ffmpeg -y -i "${input}" -af "rubberband=pitch=1.25" "${output}"`,
+                runFfmpeg(["-y", "-i", input, "-af", "rubberband=pitch=1.25", output],
                     async (err) => {
                         if (err) rej(err)
                         else {

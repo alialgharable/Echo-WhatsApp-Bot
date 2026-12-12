@@ -1,56 +1,30 @@
 const { downloadMediaMessage } = require('@whiskeysockets/baileys')
+const { resendQuotedMedia, viewOnceReply } = require('../utils/resendQuotedMedia')
+
+// Indirection so tests can replace the network download.
+const deps = { downloadMediaMessage }
 
 module.exports = {
     name: 'video',
-    description: 'Resend a replied one time video as a normal video',
+    description: 'Resend a replied video as a normal video (View Once media is not supported)',
     requiresMedia: true,
 
-    run: async ({ sock, msg }) => {
-        const ctx = msg.message?.extendedTextMessage?.contextInfo
+    run: ({ sock, msg }) => resendQuotedMedia({
+        sock,
+        msg,
+        deps,
+        mediaType: 'videoMessage',
+        label: 'VIDEO',
+        noun: 'video',
+        viewOnceText: viewOnceReply('video'),
+        notFoundText: '❌ Reply to a video with `.video`',
+        buildContent: (video, media) => ({
+            video,
+            mimetype: media.mimetype || undefined,
+            caption: '🎥 Resent video'
+        }),
+    }),
 
-        if (!ctx?.quotedMessage?.videoMessage) {
-            return sock.sendMessage(msg.key.remoteJid, {
-                text: '❌ Reply to a video with `.video`'
-            })
-        }
-
-        const mediaMsg = {
-            key: {
-                remoteJid: msg.key.remoteJid,
-                fromMe: false,
-                id: ctx.stanzaId,
-                participant: ctx.participant
-            },
-            message: ctx.quotedMessage
-        }
-
-        try {
-
-            const videoBuffer = await downloadMediaMessage(
-                mediaMsg,
-                'buffer',
-                {},
-                {
-                    logger: sock.logger,
-                    reuploadRequest: sock.updateMediaMessage
-                }
-            )
-
-
-            await sock.sendMessage(
-                msg.key.remoteJid,
-                {
-                    video: videoBuffer,
-                    caption: '🎥 Resent video'
-                },
-                { quoted: msg }
-            )
-
-        } catch (err) {
-            console.error('VIDEO ERROR:', err)
-            await sock.sendMessage(msg.key.remoteJid, {
-                text: '❌ Failed to send video'
-            })
-        }
-    }
+    // Exposed for tests
+    _deps: deps
 }

@@ -29,13 +29,16 @@ function stripQuotes(value) {
     return value.trim().replace(/^"(.*)"$/, "$1");
 }
 
+// Only ffmpeg and ffprobe have a configurable path (FFMPEG_PATH / FFPROBE_PATH).
+const ENV_KEYS = { ffmpeg: "FFMPEG_PATH", ffprobe: "FFPROBE_PATH" };
+
 /**
- * @param {"ffmpeg"|"ffprobe"} name
+ * @param {"ffmpeg"|"ffprobe"|"yt-dlp"} name
  * @param {object} [env]
  * @returns {{ command: string, source: "env"|"bin"|"path" }}
  */
 function resolveBinary(name, env = process.env) {
-    const envValue = env[`${name.toUpperCase()}_PATH`];
+    const envValue = ENV_KEYS[name] ? env[ENV_KEYS[name]] : null;
     if (envValue && envValue.trim()) {
         return { command: stripQuotes(envValue), source: "env" };
     }
@@ -185,8 +188,57 @@ function parseProbeOutput(stdout) {
     };
 }
 
+/**
+ * Run an external tool with an argument list. No shell is involved, so
+ * arguments (paths, user-supplied numbers or text) can never be interpreted
+ * as shell syntax. Callback signature matches child_process.exec.
+ *
+ * @param {"ffmpeg"|"ffprobe"|"yt-dlp"} name
+ * @param {string[]} args
+ * @param {object} [options] execFile options (timeout, maxBuffer, ...)
+ * @param {(err: Error|null, stdout: string, stderr: string) => void} [callback]
+ */
+function runTool(name, args, options = {}, callback) {
+    if (typeof options === "function") {
+        callback = options;
+        options = {};
+    }
+    if (!Array.isArray(args) || args.some((a) => typeof a !== "string")) {
+        throw new TypeError(`runTool(${name}): args must be an array of strings`);
+    }
+    ensureFfmpegOnPath();
+    const { command } = resolveBinary(name);
+    return execFile(
+        command,
+        args,
+        { windowsHide: true, maxBuffer: 20 * 1024 * 1024, timeout: 2 * 60 * 1000, ...options },
+        callback || (() => {})
+    );
+}
+
+/** exec-style wrapper for ffmpeg: runFfmpeg(["-y", "-i", in, out], cb) */
+function runFfmpeg(args, options, callback) {
+    return runTool("ffmpeg", args, options, callback);
+}
+
+/** Promise form: resolves with { stdout, stderr }, rejects with the error (stderr attached). */
+function runToolAsync(name, args, options = {}) {
+    return new Promise((resolve, reject) => {
+        runTool(name, args, options, (err, stdout, stderr) => {
+            if (err) {
+                err.stderr = stderr;
+                return reject(err);
+            }
+            resolve({ stdout, stderr });
+        });
+    });
+}
+
 module.exports = {
     resolveBinary,
+    runTool,
+    runFfmpeg,
+    runToolAsync,
     parseProbeOutput,
     ensureFfmpegOnPath,
     checkBinary,

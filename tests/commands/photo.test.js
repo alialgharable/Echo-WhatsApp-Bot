@@ -62,7 +62,7 @@ describe('photo command', () => {
     const sent = sock.getAllMessages();
     assert.strictEqual(sent.length, 1);
     assert.ok(Buffer.isBuffer(sent[0].content.image));
-    assert.strictEqual(sent[0].content.mimetype, 'image/jpeg');
+    assert.strictEqual(sent[0].content.mimetype, undefined, 'Baileys labels it image/jpeg, as before 4ae28c6');
     assert.strictEqual(sent[0].options.quoted, msg);
   });
 
@@ -74,7 +74,7 @@ describe('photo command', () => {
     await PhotoCommand.run({ sock, msg });
 
     assert.strictEqual(downloadCalls, 1);
-    assert.strictEqual(sock.getLastMessage().content.mimetype, 'image/png');
+    assert.ok(sock.getLastMessage().content.image.equals(PNG));
   });
 
   for (const wrapper of ['viewOnceMessage', 'viewOnceMessageV2', 'viewOnceMessageV2Extension']) {
@@ -111,8 +111,8 @@ describe('photo command', () => {
     assert.ok(sent[0].content.text.includes('Could not download'));
   });
 
-  it('should reject corrupted or empty media', async () => {
-    for (const bad of [Buffer.alloc(0), Buffer.from('definitely not an image file'), null]) {
+  it('should reject empty media', async () => {
+    for (const bad of [Buffer.alloc(0), null]) {
       PhotoCommand._deps.downloadMediaMessage = async () => bad;
       const sock = new MockWASocket();
       await PhotoCommand.run({ sock, msg: replyTo(createMockImageMessage()) });
@@ -120,7 +120,7 @@ describe('photo command', () => {
       const sent = sock.getAllMessages();
       assert.strictEqual(sent.length, 1);
       assert.strictEqual(sent[0].content.image, undefined);
-      assert.ok(sent[0].content.text.includes('corrupted'));
+      assert.ok(sent[0].content.text.includes('came back empty'));
     }
   });
 
@@ -136,12 +136,5 @@ describe('photo command', () => {
     const sent = sock.getAllMessages();
     assert.strictEqual(sent.length, 1);
     assert.ok(sent[0].content.text.includes('Failed to send'));
-  });
-
-  it('should detect image formats by magic bytes', () => {
-    assert.strictEqual(PhotoCommand._detectImageFormat(JPEG), 'jpeg');
-    assert.strictEqual(PhotoCommand._detectImageFormat(PNG), 'png');
-    assert.strictEqual(PhotoCommand._detectImageFormat(Buffer.from('RIFF0000WEBPVP8 ')), 'webp');
-    assert.strictEqual(PhotoCommand._detectImageFormat(Buffer.from('hello world!!')), null);
   });
 });

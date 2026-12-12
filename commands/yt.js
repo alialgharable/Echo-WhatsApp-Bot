@@ -1,17 +1,31 @@
-const { exec } = require("child_process")
 const yts = require("yt-search/dist/yt-search.min.js")
 const fs = require("fs")
 const path = require("path")
+const { runTool } = require("../utils/ffmpeg")
 
-function resolveBinary(winName, unixName) {
-    const local = path.join(__dirname, "..", "bin", winName)
-    if (process.platform === "win32" && fs.existsSync(local)) {
-        return local
+const YOUTUBE_HOSTS = new Set([
+    "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be", "www.youtu.be"
+])
+
+/**
+ * Return a normalized YouTube URL, or null when the text is not an
+ * http(s) link to a YouTube host.
+ */
+function parseYouTubeUrl(text) {
+    let url
+    try {
+        url = new URL(text)
+    } catch {
+        return null
     }
-    return unixName
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null
+    if (!YOUTUBE_HOSTS.has(url.hostname.toLowerCase())) return null
+    if (url.username || url.password) return null
+    return url.toString()
 }
 
-const YTDLP = resolveBinary("yt-dlp.exe", "yt-dlp")
+// Indirection so tests can check arguments without running yt-dlp or searching.
+const deps = { runTool, search: (q) => yts(q) }
 
 module.exports = {
     name: "yt",
@@ -35,16 +49,32 @@ module.exports = {
 
         let quality = 720
         if (/^\d{3,4}$/.test(args[args.length - 1])) {
-            quality = parseInt(args.pop())
+            quality = Math.min(2160, Math.max(144, parseInt(args.pop(), 10)))
         }
 
         let query = args.join(" ")
         let url = query
         let title = "YouTube video"
 
-        // 🔍 Search if not a link
-        if (!query.includes("youtube.com") && !query.includes("youtu.be")) {
-            const search = await yts(query)
+        const looksLikeLink = /youtube\.com|youtu\.be|:\/\//i.test(query)
+        if (looksLikeLink) {
+            url = parseYouTubeUrl(query)
+            if (!url) {
+                return sock.sendMessage(jid, {
+                    text: "❌ That is not a valid YouTube link. Send a link like https://youtu.be/... or search words."
+                })
+            }
+            try {
+                const info = await deps.search(url)
+                if (info?.videos?.length) {
+                    title = info.videos[0].title
+                }
+            } catch {
+                // Title lookup is cosmetic; the download can still proceed.
+            }
+        } else {
+            // 🔍 Search if not a link
+            const search = await deps.search(query)
             if (!search.videos.length) {
                 return sock.sendMessage(jid, { text: "❌ No results found." })
             }
@@ -52,11 +82,6 @@ module.exports = {
             const video = search.videos[0]
             url = video.url
             title = video.title
-        } else {
-            const info = await yts(url)
-            if (info?.videos?.length) {
-                title = info.videos[0].title
-            }
         }
 
         const tempDir = path.join(__dirname, "../temp")
@@ -71,17 +96,20 @@ module.exports = {
             text: "🎥 Downloading video..."
         })
 
-        const cmd =
-            `"${YTDLP}" ` +
-            `-f "${formatSelector}" ` +
-            `--merge-output-format mp4 ` +
-            `--no-playlist ` +
-            `--no-live-from-start ` +
-            `-o "${filePath}" ` +
-            `"${url}"`
+        // Argument list, no shell; "--" ends option parsing before the URL.
+        const ytdlpArgs = [
+            "-f", formatSelector,
+            "--merge-output-format", "mp4",
+            "--no-playlist",
+            "--no-live-from-start",
+            "-o", filePath,
+            "--",
+            url
+        ]
 
-        exec(
-            cmd,
+        deps.runTool(
+            "yt-dlp",
+            ytdlpArgs,
             {
                 windowsHide: true,
                 timeout: 1000 * 60 * 5,
@@ -128,5 +156,9 @@ module.exports = {
                 }
             }
         )
-    }
+    },
+
+    // Exposed for tests
+    _deps: deps,
+    _parseYouTubeUrl: parseYouTubeUrl
 }

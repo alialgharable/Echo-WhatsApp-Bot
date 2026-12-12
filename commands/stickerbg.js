@@ -1,4 +1,4 @@
-const { exec } = require("child_process")
+const { runFfmpeg } = require("../utils/ffmpeg")
 const fs = require("fs")
 const path = require("path")
 const { downloadMediaMessage } = require("@whiskeysockets/baileys")
@@ -48,10 +48,11 @@ module.exports = {
             fs.writeFileSync(input, imgBuffer)
 
             await new Promise((res, rej) => {
-                exec(
-                    `ffmpeg -y -i "${input}" ` +
-                    `-vf "scale=512:512:force_original_aspect_ratio=decrease,fps=15" ` +
-                    `-an -vsync 0 "${output}"`,
+                runFfmpeg(
+                    ["-y", "-i", input,
+                     "-vf", "scale=512:512:force_original_aspect_ratio=decrease,fps=15",
+                     // -vsync was removed in FFmpeg 7+; -fps_mode is its replacement (FFmpeg 5.1+)
+                     "-an", "-fps_mode", "passthrough", output],
                     { windowsHide: true },
                     err => err ? rej(err) : res()
                 )

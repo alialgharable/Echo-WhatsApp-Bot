@@ -1,5 +1,5 @@
 const { downloadMediaMessage } = require("@whiskeysockets/baileys")
-const { exec } = require("child_process")
+const { runFfmpeg } = require("../utils/ffmpeg")
 const fs = require("fs")
 const path = require("path")
 const crypto = require("crypto")
@@ -51,8 +51,7 @@ module.exports = {
 
             // aecho = ffmpeg reverb/echo filter
             await new Promise((res, rej) => {
-                exec(
-                    `ffmpeg -y -i "${input}" -filter:a "aecho=0.8:0.9:1000:0.3" "${output}"`,
+                runFfmpeg(["-y", "-i", input, "-filter:a", "aecho=0.8:0.9:1000:0.3", output],
                     async (err) => {
                         if (err) rej(err)
                         else {

@@ -1,6 +1,6 @@
 
 const { downloadMediaMessage } = require("@whiskeysockets/baileys")
-const { exec } = require("child_process")
+const { runFfmpeg } = require("../utils/ffmpeg")
 const fs = require("fs")
 const path = require("path")
 const crypto = require("crypto")
@@ -38,7 +38,7 @@ module.exports = {
             fs.writeFileSync(input, buffer)
 
             await new Promise((res, rej) => {
-                exec(`ffmpeg -y -i "${input}" -filter:a "atempo=1.4" "${output}"`, async (err) => {
+                runFfmpeg(["-y", "-i", input, "-filter:a", "atempo=1.4", output], async (err) => {
                     if (err) rej(err)
                     else {
                         await sock.sendMessage(jid, { audio: fs.readFileSync(output), mimetype: "audio/mpeg" })

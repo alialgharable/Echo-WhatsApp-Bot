@@ -1,6 +1,6 @@
 // commands/bass.js
 const { downloadMediaMessage } = require("@whiskeysockets/baileys")
-const { exec } = require("child_process")
+const { runFfmpeg } = require("../utils/ffmpeg")
 const fs = require("fs")
 const path = require("path")
 
@@ -55,8 +55,7 @@ module.exports = {
             fs.writeFileSync(input, buffer)
 
             await new Promise((res, rej) => {
-                exec(
-                    `ffmpeg -y -i "${input}" -af "bass=g=${gain}:f=100:w=0.6" "${output}"`,
+                runFfmpeg(["-y", "-i", input, "-af", `bass=g=${gain}:f=100:w=0.6`, output],
                     async (err) => {
                         if (err) rej(err)
                         else {

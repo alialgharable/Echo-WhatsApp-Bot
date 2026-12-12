@@ -1,55 +1,30 @@
 const { downloadMediaMessage } = require('@whiskeysockets/baileys')
+const { resendQuotedMedia, viewOnceReply } = require('../utils/resendQuotedMedia')
+
+// Indirection so tests can replace the network download.
+const deps = { downloadMediaMessage }
 
 module.exports = {
-  name: 'voice',
-  description: 'Resend a replied one time voice message as a normal voice message',
-  requiresMedia: true,
+    name: 'voice',
+    description: 'Resend a replied voice message as a normal voice message (View Once media is not supported)',
+    requiresMedia: true,
 
-  run: async ({ sock, msg }) => {
-    const ctx = msg.message?.extendedTextMessage?.contextInfo
+    run: ({ sock, msg }) => resendQuotedMedia({
+        sock,
+        msg,
+        deps,
+        mediaType: 'audioMessage',
+        label: 'VOICE',
+        noun: 'voice message',
+        viewOnceText: viewOnceReply('voice message'),
+        notFoundText: '❌ Reply to a voice message with `.voice`',
+        buildContent: (audio) => ({
+            audio,
+            ptt: true,
+            mimetype: 'audio/ogg; codecs=opus'
+        }),
+    }),
 
-    if (!ctx?.quotedMessage?.audioMessage) {
-      return sock.sendMessage(msg.key.remoteJid, {
-        text: '❌ Reply to a voice message message with `.voice`'
-      })
-    }
-
-    const mediaMsg = {
-      key: {
-        remoteJid: msg.key.remoteJid,
-        fromMe: false,
-        id: ctx.stanzaId,
-        participant: ctx.participant
-      },
-      message: ctx.quotedMessage
-    }
-
-    try {
-      const audioBuffer = await downloadMediaMessage(
-        mediaMsg,
-        'buffer',
-        {},
-        {
-          logger: sock.logger,
-          reuploadRequest: sock.updateMediaMessage
-        }
-      )
-
-      await sock.sendMessage(
-        msg.key.remoteJid,
-        {
-          audio: audioBuffer,
-          ptt: true,
-          mimetype: 'audio/ogg; codecs=opus'
-        },
-        { quoted: msg }
-      )
-
-    } catch (err) {
-      console.error('VOICE ERROR:', err)
-      await sock.sendMessage(msg.key.remoteJid, {
-        text: '❌ Failed to send voice message'
-      })
-    }
-  }
+    // Exposed for tests
+    _deps: deps
 }

@@ -9,7 +9,6 @@
  *   OWNERS            recommended  Comma-separated owner phone numbers, digits with country code.
  *   GEMINI_API_KEY    optional     Enables the .ask<botname> AI command (default .askecho).
  *   REMOVE_BG_API_KEY optional     Enables .background and the remove.bg fallback of .sticker.
- *   GITHUB_AUTH_TOKEN optional     Raises the GitHub API rate limit for .changelog.
  *   FFMPEG_PATH       optional     Full path to ffmpeg(.exe) if it is not on PATH or in ./bin.
  *   FFPROBE_PATH      optional     Full path to ffprobe(.exe) if it is not on PATH or in ./bin.
  */
@@ -76,8 +75,6 @@ const config = {
   REMOVE_BG_API_KEY: readKey("REMOVE_BG_API_KEY"),
 
   autovoice: false,
-
-  github_auth_token: readKey("GITHUB_AUTH_TOKEN"),
 };
 
 /**
@@ -106,7 +103,6 @@ function validateConfig() {
   const features = {
     gemini: Boolean(config.geminiApiKey),
     removeBg: Boolean(config.REMOVE_BG_API_KEY),
-    githubToken: Boolean(config.github_auth_token),
   };
 
   if (!features.gemini) {
@@ -133,7 +129,6 @@ function reportConfig(logger = console) {
   logger.log(`   OWNERS:            ${config.owners.length} number(s)`);
   logger.log(`   GEMINI_API_KEY:    ${onOff(features.gemini)}`);
   logger.log(`   REMOVE_BG_API_KEY: ${onOff(features.removeBg)}`);
-  logger.log(`   GITHUB_AUTH_TOKEN: ${onOff(features.githubToken)} (optional)`);
 
   for (const w of warnings) logger.warn(`⚠️  ${w}`);
   for (const e of errors) logger.error(`❌ ${e}`);

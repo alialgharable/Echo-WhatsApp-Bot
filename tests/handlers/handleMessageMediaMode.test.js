@@ -129,7 +129,7 @@ describe('handleMessage with media mode', () => {
   it('should NOT have requiresMedia on text-only commands', async () => {
     const commandsDir = path.join(__dirname, '../../commands');
     const textCommands = [
-      'calc', 'calcage', 'changelog', 'help',
+      'calc', 'calcage', 'help',
       'ping', 'restart', 'stop', 'stats', 'uptime',
       'setname', 'setprefix', 'resetcooldown', 'resetmemory',
       'tagadmins', 'tagall', 'autovoice'

@@ -1,18 +1,9 @@
 const fs = require("fs")
 const path = require("path")
 const crypto = require("crypto")
-const { exec } = require("child_process")
+const { runFfmpeg } = require("../utils/ffmpeg")
 const { downloadMediaMessage } = require("@whiskeysockets/baileys")
 
-function resolveBinary(winName, unixName) {
-    const local = path.join(__dirname, "..", "bin", winName)
-    if (process.platform === "win32" && fs.existsSync(local)) {
-        return local
-    }
-    return unixName
-}
-
-const FFMPEG = resolveBinary("ffmpeg.exe", "ffmpeg")
 
 module.exports = {
     name: "grayscale",
@@ -61,8 +52,7 @@ module.exports = {
             fs.writeFileSync(inputPath, imgBuffer)
 
             await new Promise((res, rej) => {
-                exec(
-                    `"${FFMPEG}" -y -i "${inputPath}" -vf "format=gray" "${outputPath}"`,
+                runFfmpeg(["-y", "-i", inputPath, "-vf", "format=gray", outputPath],
                     err => err ? rej(err) : res()
                 )
             })

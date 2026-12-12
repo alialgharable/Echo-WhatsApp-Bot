@@ -220,7 +220,6 @@ Commands that use external APIs:
 - getlink
 - ss
 - getpfp
-- changelog
 - askbot
 - story
 

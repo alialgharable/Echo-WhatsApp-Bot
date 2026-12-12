@@ -1,4 +1,4 @@
-const { exec } = require("child_process");
+const { runFfmpeg } = require("../utils/ffmpeg")
 const fs = require("fs");
 const path = require("path");
 const { downloadMediaMessage } = require("@whiskeysockets/baileys");
@@ -47,7 +47,7 @@ module.exports = {
             fs.writeFileSync(webp, buffer);
 
             await new Promise((res, rej) => {
-                exec(`ffmpeg -y -i "${webp}" "${png}"`, err =>
+                runFfmpeg(["-y", "-i", webp, png], err =>
                     err ? rej(err) : res()
                 );
             });

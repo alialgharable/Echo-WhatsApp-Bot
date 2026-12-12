@@ -77,7 +77,6 @@ This document provides a comprehensive inventory of all commands in the Echo Wha
 | `.getpfp` | Get profile picture | None | baileys |
 | `.getlink` | Get YouTube link | None | yt-search |
 | `.ss` | Screenshot website | None | puppeteer-core, child_process, fs, path, os |
-| `.changelog` | Show commit history | None | @octokit/rest, config |
 
 ### 8. AI Commands
 | Command | Description | Permissions | Dependencies |
@@ -111,7 +110,6 @@ This document provides a comprehensive inventory of all commands in the Echo Wha
 - `jimp` - Image processing
 - `sharp` - Image processing (alternative)
 - `yt-search` - YouTube search
-- `@octokit/rest` - GitHub API
 - `qrcode` - QR code generation
 - `qrcode-terminal` - Terminal QR code
 - `form-data` - Form data handling

@@ -13,7 +13,7 @@ const { spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '../..');
 const CONFIG_PATH = path.join(ROOT, 'config.js');
 
-const ENV_KEYS = ['OWNERS', 'GEMINI_API_KEY', 'REMOVE_BG_API_KEY', 'GITHUB_AUTH_TOKEN', 'FFMPEG_PATH', 'FFPROBE_PATH'];
+const ENV_KEYS = ['OWNERS', 'GEMINI_API_KEY', 'REMOVE_BG_API_KEY', 'FFMPEG_PATH', 'FFPROBE_PATH'];
 
 /**
  * Load config.js in a fresh process. Variables already present in the
@@ -55,7 +55,6 @@ describe('config / environment loading', () => {
         const out = loadConfig({
             GEMINI_API_KEY: 'AIza-SECRET-GEMINI-123',
             REMOVE_BG_API_KEY: 'SECRET-REMOVEBG-456',
-            GITHUB_AUTH_TOKEN: 'ghp_SECRETTOKEN789',
             OWNERS: '96170123456',
         }, `
             const ok = config.reportConfig(logger);
@@ -65,7 +64,7 @@ describe('config / environment loading', () => {
         assert.strictEqual(out.gemini, 'AIza-SECRET-GEMINI-123');
         const text = out.logs.join('\n');
         assert.ok(text.includes('configured'));
-        for (const secret of ['SECRET-GEMINI', 'SECRET-REMOVEBG', 'SECRETTOKEN', '96170123456']) {
+        for (const secret of ['SECRET-GEMINI', 'SECRET-REMOVEBG', '96170123456']) {
             assert.ok(!text.includes(secret), `log output leaked ${secret}`);
         }
     });

@@ -2,18 +2,8 @@ const gTTS = require("gtts")
 const fs = require("fs")
 const path = require("path")
 const crypto = require("crypto")
-const { exec } = require("child_process")
+const { runFfmpeg } = require("../utils/ffmpeg")
 const botConfig = require("../settings.json")
-
-function resolveBinary(winName, unixName) {
-    const local = path.join(__dirname, "..", "bin", winName)
-    if (process.platform === "win32" && fs.existsSync(local)) {
-        return `"${local}"`
-    }
-    return unixName
-}
-
-const FFMPEG = resolveBinary("ffmpeg.exe", "ffmpeg")
 
 function normalizeGender(gender) {
     return gender?.toLowerCase() === "male" ? "male" : "female"
@@ -41,8 +31,8 @@ module.exports = {
         let lang = "en"
         let text = args.join(" ")
 
-        if (args.length > 1 && args[0].length === 2) {
-            lang = args[0]
+        if (args.length > 1 && /^[a-z]{2}$/i.test(args[0])) {
+            lang = args[0].toLowerCase()
             text = args.slice(1).join(" ")
         }
 
@@ -85,10 +75,9 @@ module.exports = {
                 `volume=1.2`
 
             await new Promise((res, rej) => {
-                exec(
-                    `${FFMPEG} -y -i "${rawMp3}" ` +
-                    `-af "${filterChain}" ` +
-                    `-ac 1 -ar 48000 -c:a libopus "${finalOpus}"`,
+                runFfmpeg(
+                    ["-y", "-i", rawMp3, "-af", filterChain,
+                     "-ac", "1", "-ar", "48000", "-c:a", "libopus", finalOpus],
                     err => err ? rej(err) : res()
                 )
             })
