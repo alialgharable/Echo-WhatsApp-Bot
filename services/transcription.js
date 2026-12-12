@@ -8,9 +8,10 @@
 const fs = require("fs");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const { runToolAsync } = require("../utils/ffmpeg");
+const config = require("../config");
 
-// Same model family the existing .askecho command uses.
-const DEFAULT_MODEL = "gemini-2.5-flash-lite";
+// Same model as the other AI commands (GEMINI_MODEL in .env).
+const DEFAULT_MODEL = config.geminiModel;
 const REQUEST_TIMEOUT_MS = 90 * 1000;
 const NO_SPEECH = "[NO_SPEECH]";
 

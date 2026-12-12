@@ -1,22 +1,11 @@
 // commands/qr.js
 const QRCode = require("qrcode")
-const { getQuoted } = require("../utils/messageUtils")
+const { getInputText } = require("../utils/textInput")
 
 // QR byte-mode capacity (version 40): level H 1273 bytes, level M 2331 bytes.
 const MAX_BYTES_HIGH = 1273
 const MAX_BYTES = 2331
 const CAPTION_PREVIEW = 200
-
-/** Text of a replied message, if any (lets users do: reply + .qr). */
-function quotedText(msg) {
-    const m = getQuoted(msg)?.message
-    if (!m) return ""
-    return m.conversation ||
-        m.extendedTextMessage?.text ||
-        m.imageMessage?.caption ||
-        m.videoMessage?.caption ||
-        ""
-}
 
 /** Highest error-correction level that still fits the text, or null if too long. */
 function pickErrorCorrection(text) {
@@ -32,7 +21,7 @@ module.exports = {
 
     run: async ({ sock, msg, args }) => {
         const jid = msg.key.remoteJid
-        const text = (args.join(" ") || quotedText(msg)).trim()
+        const { text } = getInputText(msg, args)
 
         if (!text) {
             return sock.sendMessage(jid, {

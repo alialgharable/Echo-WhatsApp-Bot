@@ -13,7 +13,7 @@ const { spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '../..');
 const CONFIG_PATH = path.join(ROOT, 'config.js');
 
-const ENV_KEYS = ['OWNERS', 'GEMINI_API_KEY', 'REMOVE_BG_API_KEY', 'FFMPEG_PATH', 'FFPROBE_PATH'];
+const ENV_KEYS = ['OWNERS', 'GEMINI_API_KEY', 'REMOVE_BG_API_KEY', 'GEMINI_MODEL', 'FFMPEG_PATH', 'FFPROBE_PATH'];
 
 /**
  * Load config.js in a fresh process. Variables already present in the

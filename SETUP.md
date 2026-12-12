@@ -58,7 +58,8 @@ notepad .env
 | Variable | Required? | What it does | Where to get it |
 | --- | --- | --- | --- |
 | `OWNERS` | Recommended | Numbers allowed to run owner-only commands (`.mediaon`, `.mediaoff`, `.stop`, `.restart`, `.setprefix`, `.setname`, `.autovoice`, ...). The account the bot is logged in as is always an owner. | Your WhatsApp number(s) |
-| `GEMINI_API_KEY` | Optional | Enables the AI chat command `.ask<botname>` (`.askecho` by default) and `.transcribe` (speech to text). Without it both reply that they are not configured. | <https://aistudio.google.com/app/apikey> |
+| `GEMINI_API_KEY` | Optional | Enables the AI commands: `.ask<botname>` (`.askecho` by default), `.transcribe`, `.explain`, `.translate`, `.write` and `.summarize`. Without it they reply that AI is not configured. | <https://aistudio.google.com/app/apikey> |
+| `GEMINI_MODEL` | Optional | Gemini model used by all AI commands (default `gemini-2.5-flash-lite`). Change it if Google retires that model. | <https://ai.google.dev/gemini-api/docs/models> |
 | `REMOVE_BG_API_KEY` | Optional | Enables `.background` (remove an image's background) and `.sticker nobg`. Without it both reply that background removal is not configured; plain `.sticker` works locally. | <https://www.remove.bg/api> → *API Keys* |
 | `FFMPEG_PATH`, `FFPROBE_PATH` | Optional | Full paths to `ffmpeg.exe` / `ffprobe.exe` if they are not on PATH or in `bin\`. | — |
 
@@ -138,6 +139,18 @@ Reply to a message with the command. View Once media is always refused.
 | `.toaudio [voice]` | Extract a video's audio as MP3 (or as a voice note) | as `.convert mp3` |
 | `.qr <text>` | QR code from text or a link, or reply to a message with `.qr` | about 2,300 characters |
 | `.sticker [crop] [nobg] [Pack \| Author]` | Image, GIF, video (first 6 s) or image/video file → sticker with pack metadata. `crop` fills the square, `nobg` removes the background (needs `REMOVE_BG_API_KEY`) | 30 MB input |
+
+### AI text commands
+
+Reply to a message, or write the text after the command. Needs `GEMINI_API_KEY`. Each user can run AI commands
+once every 5 seconds and 6 times a minute. Only text you reply to or paste is sent to Gemini; chat history is not.
+
+| Command | What it does | Limit |
+| --- | --- | --- |
+| `.explain` | Explains a message in simple words, keeping its meaning | 6,000 characters |
+| `.translate [to] <language>` | Translates and names the detected source language (`.translate fr`, `.translate arabic hello`, `.translate to Tagalog ...`); default target English | 5,000 characters |
+| `.write <fix\|improve\|rewrite\|shorten\|expand> [tone]` | Writing assistant; tones: formal, casual, friendly, professional, polite, confident, persuasive, funny, simple, warm. `.write formal ...` rewrites in that tone | 5,000 characters |
+| `.summarize [short\|bullets\|detailed]` | Summarises a long message (default: key points) | 200 – 20,000 characters |
 
 ## 9. Testing `.photo` and `.soundsticker` in WhatsApp
 

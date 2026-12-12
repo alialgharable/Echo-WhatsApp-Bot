@@ -7,13 +7,17 @@
  *
  * Variables (see .env.example and SETUP.md):
  *   OWNERS            recommended  Comma-separated owner phone numbers, digits with country code.
- *   GEMINI_API_KEY    optional     Enables .ask<botname> (default .askecho) and .transcribe.
+ *   GEMINI_API_KEY    optional     Enables the AI commands: .ask<botname> (default .askecho), .transcribe,
+ *                                  .explain, .translate, .write, .summarize.
+ *   GEMINI_MODEL      optional     Gemini model name (default gemini-2.5-flash-lite).
  *   REMOVE_BG_API_KEY optional     Enables .background and ".sticker nobg" (background removal).
  *   FFMPEG_PATH       optional     Full path to ffmpeg(.exe) if it is not on PATH or in ./bin.
  *   FFPROBE_PATH      optional     Full path to ffprobe(.exe) if it is not on PATH or in ./bin.
  */
 
 const path = require("path");
+
+const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash-lite";
 
 require("dotenv").config({ path: path.join(__dirname, ".env"), quiet: true });
 
@@ -71,6 +75,7 @@ const config = {
   globalGroupOnly: false,
 
   geminiApiKey: readKey("GEMINI_API_KEY"),
+  geminiModel: readKey("GEMINI_MODEL") || DEFAULT_GEMINI_MODEL,
 
   REMOVE_BG_API_KEY: readKey("REMOVE_BG_API_KEY"),
 
@@ -106,7 +111,7 @@ function validateConfig() {
   };
 
   if (!features.gemini) {
-    warnings.push("GEMINI_API_KEY is not set: AI chat (.askecho) and voice transcription (.transcribe) are disabled.");
+    warnings.push("GEMINI_API_KEY is not set: the AI commands (.askecho, .transcribe, .explain, .translate, .write, .summarize) are disabled.");
   }
   if (!features.removeBg) {
     warnings.push(

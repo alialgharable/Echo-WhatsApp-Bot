@@ -49,7 +49,7 @@ module.exports = {
       const genAI = new GoogleGenerativeAI(config.geminiApiKey);
 
       const model = genAI.getGenerativeModel({
-        model: "gemini-2.5-flash-lite",
+        model: config.geminiModel,
         systemInstruction: userState.systemSent
           ? undefined
           : memory.SYSTEM_PROMPT,
