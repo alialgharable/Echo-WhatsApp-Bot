@@ -17,6 +17,8 @@ module.exports = {
   name: "restart",
   description: "Restarts the bot",
   ownerOnly: true,
+  // Ends the process, so react before running (see utils/commandReactions.js).
+  reactBeforeRun: true,
 
   run: async ({ sock, msg }) => {
     await sock.sendMessage(msg.key.remoteJid, {

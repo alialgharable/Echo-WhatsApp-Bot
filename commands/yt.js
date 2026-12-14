@@ -107,7 +107,9 @@ module.exports = {
             url
         ]
 
-        deps.runTool(
+        // Awaited, so the command (and its reaction) completes only after the
+        // video has been sent or the failure reported.
+        await new Promise((resolveDone) => deps.runTool(
             "yt-dlp",
             ytdlpArgs,
             {
@@ -115,7 +117,7 @@ module.exports = {
                 timeout: 1000 * 60 * 5,
                 maxBuffer: 1024 * 1024 * 50
             },
-            async (err, stdout, stderr) => {
+            (err, stdout, stderr) => (async () => {
 
                 console.log("YT-DLP STDOUT:\n", stdout)
                 console.log("YT-DLP STDERR:\n", stderr)
@@ -154,8 +156,8 @@ module.exports = {
                         fs.unlinkSync(filePath)
                     } catch { }
                 }
-            }
-        )
+            })().catch((e) => console.error("YT ERROR:", e)).finally(resolveDone)
+        ))
     },
 
     // Exposed for tests

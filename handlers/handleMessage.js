@@ -7,6 +7,7 @@ const { prefix } = require("../helper_commands/settings");
 const { saveMessage } = require("../messagestore");
 const { isMediaEnabled } = require("../helper_commands/mediaMode");
 const { getQuoted } = require("../utils/messageUtils");
+const { runWithReactions, refuse } = require("../utils/commandReactions");
 
 const commands = {};
 
@@ -75,59 +76,52 @@ module.exports = async (sock, msg, commandOptions = {}) => {
   // Media mode check - must run BEFORE any command execution
   // This prevents any media downloads, external requests, or processing
   if (command.requiresMedia && !isMediaEnabled()) {
-    return sock.sendMessage(msg.key.remoteJid, {
-      text: "❌ Media processing is currently DISABLED.\n\n" +
-            "This command requires downloading or processing media, which is " +
-            "currently blocked.\n\n" +
-            "An owner can re-enable media mode with `.mediaon`."
-    });
+    return refuse(sock, msg,
+      "❌ Media processing is currently DISABLED.\n\n" +
+      "This command requires downloading or processing media, which is " +
+      "currently blocked.\n\n" +
+      "An owner can re-enable media mode with `.mediaon`."
+    );
   }
 
   // View Once protection for every media command: View Once media is never
   // downloaded, converted (stickers, effects, ...) or resent. Commands that
   // resend media also check this themselves.
   if (command.requiresMedia && getQuoted(msg)?.viewOnce) {
-    return sock.sendMessage(msg.key.remoteJid, {
-      text: "🔒 That is *View Once* media.\n\n" +
-            "View Once media is private by design, so Echo will not download, convert or resend it."
-    });
+    return refuse(sock, msg,
+      "🔒 That is *View Once* media.\n\n" +
+      "View Once media is private by design, so Echo will not download, convert or resend it."
+    );
   }
 
   if (!command.ignoreGlobal) {
     if (globalOwnerOnly && !(await isOwner(sock, msg))) {
-      return sock.sendMessage(msg.key.remoteJid, {
-        text: "❌ Commands are restricted to bot owners.",
-      });
+      return refuse(sock, msg, "❌ Commands are restricted to bot owners.");
     }
 
     if (globalGroupOnly && !isGroup(msg)) {
-      return sock.sendMessage(msg.key.remoteJid, {
-        text: "❌ Commands can only be used in groups.",
-      });
+      return refuse(sock, msg, "❌ Commands can only be used in groups.");
     }
   }
 
   if (command.primaryOwnerOnly && !(await isPrimaryOwner(sock, msg))) {
-    return sock.sendMessage(msg.key.remoteJid, {
-      text: "❌ This command is restricted to Echo’s primary owner."
-    });
+    return refuse(sock, msg, "❌ This command is restricted to Echo’s primary owner.");
   }
 
   if (command.ownerOnly && !(await isOwner(sock, msg))) {
-    return sock.sendMessage(msg.key.remoteJid, {
-      text: "❌ This command is owner-only.",
-    });
+    return refuse(sock, msg, "❌ This command is owner-only.");
   }
 
   if (command.groupOnly && !isGroup(msg)) {
-    return sock.sendMessage(msg.key.remoteJid, {
-      text: "❌ This command can only be used in groups.",
-    });
+    return refuse(sock, msg, "❌ This command can only be used in groups.");
   }
 
-  try {
-    await command.run({ ...commandOptions, sock, msg, args, selection });
-  } catch (err) {
-    console.error("COMMAND ERROR:", err);
-  }
+  // Every command gets a reaction on its message (⏳ while working, then
+  // ✅ / ❌); see utils/commandReactions.js. Errors are logged there.
+  await runWithReactions({
+    sock,
+    msg,
+    command,
+    run: (trackedSock) => command.run({ ...commandOptions, sock: trackedSock, msg, args, selection }),
+  });
 };

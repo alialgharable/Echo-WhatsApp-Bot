@@ -22,6 +22,8 @@ module.exports = {
   name: "stop",
   description: "Stops the bot",
   ownerOnly: true,
+  // Ends the process, so react before running (see utils/commandReactions.js).
+  reactBeforeRun: true,
 
   run: async ({ sock, msg }) => {
     // Reply first: once pm2 is killed the bot can no longer send anything.

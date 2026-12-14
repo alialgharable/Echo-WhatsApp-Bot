@@ -82,6 +82,8 @@ module.exports = {
       );
     } catch (err) {
       console.error("GEMINI ERROR:", err);
+      // Reply keeps its "🤖 Echo:" format, so mark the command failed explicitly (❌ reaction).
+      sock.markCommandFailed?.();
 
       await sock.sendMessage(msg.key.remoteJid, {
         text: `🤖 *${settings.botName}:*\n\n${memory.handleGeminiError(err)}`,

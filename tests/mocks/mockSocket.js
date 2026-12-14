@@ -36,6 +36,9 @@ class MockWASocket extends EventEmitter {
   constructor() {
     super();
     this.sentMessages = [];
+    // Reactions are recorded separately from chat messages: they do not add
+    // messages to the chat (WhatsApp replaces the previous reaction).
+    this.reactions = [];
     this.signalRepository = new MockSignalRepository();
     this.logger = {
       info: () => {},
@@ -61,6 +64,7 @@ class MockWASocket extends EventEmitter {
    */
   reset() {
     this.sentMessages = [];
+    this.reactions = [];
     this._groupMetadata.clear();
     this._profilePictures.clear();
     this._statuses.clear();
@@ -98,6 +102,10 @@ class MockWASocket extends EventEmitter {
    * Records all sent messages for verification
    */
   async sendMessage(jid, content, options = {}) {
+    if (content && content.react) {
+      this.reactions.push({ jid, emoji: content.react.text, key: content.react.key, timestamp: Date.now() });
+      return { id: `mock-react-${Date.now()}` };
+    }
     const message = {
       jid,
       content,
@@ -106,6 +114,13 @@ class MockWASocket extends EventEmitter {
     };
     this.sentMessages.push(message);
     return { id: `mock-${Date.now()}` };
+  }
+
+  /**
+   * Reaction emojis sent so far, in order (e.g. ["⏳", "✅"])
+   */
+  getReactions() {
+    return this.reactions.map(r => r.emoji);
   }
 
   /**

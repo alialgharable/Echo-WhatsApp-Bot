@@ -128,6 +128,16 @@ See running pm2 processes with `npx pm2 list`, logs with `npx pm2 logs whatsapp-
 The bot's replies distinguish the cases: *FFmpeg/FFprobe is not installed*, *this video has no audio*,
 *video could not be read (corrupted/unsupported)*, *too long*, and *could not download*.
 
+## Command reactions
+
+Every command reacts to the message that ran it (not to a message it replies to):
+
+- ⏳ while it is still working (shown only if it takes longer than about a second; `.transcribe` shows 🎧 instead),
+- ✅ when it finished,
+- ❌ when it failed, was refused (owner-only, media off, View Once, group-only) or was used incorrectly.
+
+`.stop` and `.restart` react ✅ first because they end the process. Unknown commands and normal messages get no reaction.
+
 ## 8. Media commands
 
 Reply to a message with the command. View Once media is always refused.

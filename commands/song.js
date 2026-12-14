@@ -63,7 +63,9 @@ module.exports = {
             `ytsearch1:${query}`
         ]
 
-        deps.runTool(
+        // Awaited, so the command (and its reaction) completes only after the
+        // download has been sent or its error reported.
+        await new Promise((resolveDone) => deps.runTool(
             'yt-dlp',
             ytdlpArgs,
             {
@@ -71,7 +73,7 @@ module.exports = {
                 timeout: 1000 * 60 * 3,
                 maxBuffer: 1024 * 1024 * 20
             },
-            async (err, stdout, stderr) => {
+            (err, stdout, stderr) => (async () => {
 
                 console.log('YT-DLP STDOUT:\n', stdout)
                 console.log('YT-DLP STDERR:\n', stderr)
@@ -121,8 +123,8 @@ module.exports = {
                         fs.unlinkSync(fullPath)
                     } catch {}
                 }
-            }
-        )
+            })().catch((e) => console.error('SONG ERROR:', e)).finally(resolveDone)
+        ))
     },
 
     // Exposed for tests
