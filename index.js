@@ -37,8 +37,8 @@ const {
 } = require('@whiskeysockets/baileys')
 
 const qrcode = require('qrcode-terminal')
-const handleMessage = require('./handlers/handleMessage')
-const statusStore = require('./helper_commands/statusStore')
+const handleMessageBatch = require('./handlers/handleMessageBatch')
+const { handleParticipantUpdate } = require('./helper_commands/groupMessages')
 const { initSoundStickerCodec, getSoundStickerCodecStatus } = require('./utils/soundStickerCodec')
 
 const AUTH_DIR = './auth'
@@ -101,6 +101,10 @@ async function startBot() {
 
     sock.ev.on('creds.update', saveCreds)
 
+    sock.ev.on('group-participants.update', (update) => {
+        handleParticipantUpdate(sock, update)
+    })
+
     sock.ev.on('connection.update', (update) => {
         if (myGeneration !== generation) return // stale socket
 
@@ -149,24 +153,7 @@ async function startBot() {
     })
 
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
-        if (type !== 'notify') return
-
-        // Live story listener
-        for (const m of messages) {
-            if (m.key?.remoteJid === 'status@broadcast') {
-                console.log('📥 New story received')
-                statusStore.addStatus(m)
-            }
-        }
-
-        const msg = messages[0]
-        if (!msg?.message) return
-
-        try {
-            await handleMessage(sock, msg)
-        } catch (err) {
-            console.error('MESSAGE HANDLER ERROR:', err)
-        }
+        await handleMessageBatch(sock, { messages, type })
     })
 }
 

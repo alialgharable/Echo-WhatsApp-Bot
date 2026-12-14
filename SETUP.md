@@ -152,6 +152,45 @@ once every 5 seconds and 6 times a minute. Only text you reply to or paste is se
 | `.write <fix\|improve\|rewrite\|shorten\|expand> [tone]` | Writing assistant; tones: formal, casual, friendly, professional, polite, confident, persuasive, funny, simple, warm. `.write formal ...` rewrites in that tone | 5,000 characters |
 | `.summarize [short\|bullets\|detailed]` | Summarises a long message (default: key points) | 200 – 20,000 characters |
 
+### Group features
+
+Settings are stored per group in `data/groups.json`; owner AFK data in `data/afk.json` and
+`data/afk-messages.json`. These files are git-ignored. If one is ever corrupted, Echo keeps it as
+`<name>.corrupt-<time>` and starts that file from defaults instead of overwriting it.
+
+**Everyone**
+
+| Command | What it does |
+| --- | --- |
+| `.poll Question? A, B, C` | Native WhatsApp poll, single choice. The question ends at the first `?` (or the first comma if there is no `?`); options are separated by commas. 2–12 options, no duplicates (case-insensitive), question ≤ 255 and options ≤ 100 characters. |
+| `.pollmulti Question? A, B, C` | Same, but voters can pick several options. |
+
+**Bot owner only** (numbers in `OWNERS` and the bot's own account; group admins cannot change Echo's settings)
+
+Inside a group, settings apply to that group. From a private chat, put the group first: send `.groups`
+to see the numbered list, then e.g. `.welcome #2 on` (a full group ID like `120363…@g.us` also works).
+
+| Command | What it does |
+| --- | --- |
+| `.groups` | List Echo's groups with numbers |
+| `.welcome [#group] on\|off`, `.goodbye [#group] on\|off` | Turn welcome / goodbye messages on or off (off by default) |
+| `.setwelcome [#group] <message>`, `.setgoodbye [#group] <message>` | Custom text, line breaks kept, max 1000 characters. `@user` mentions the member, `@group` is the group name |
+| `.antilink [#group] on\|off\|status` | Link moderation for the group (off by default) |
+| `.antilink [#group] allow <domain>` / `remove <domain>` | Allowed domains; `youtube.com` also allows `www.youtube.com`, `m.youtube.com` but never `youtube.com.fake.example` |
+| `.antilink [#group] action delete\|warn` | `delete` removes the message (Echo must be a group admin; otherwise it says so) and `warn` only warns |
+| `.antilink [#group] exempt <number or @mention>` / `unexempt …` | Extra people who may post links. The owner, group admins and Echo itself are always exempt |
+
+**Primary owner only** (the first number in `OWNERS`)
+
+| Command | What it does |
+| --- | --- |
+| `.afk [reason]` / `.afk off` | Mark yourself away / back. While away, a group message that mentions you gets your reason as a reply (once per message), and people who message the bot privately get it once per AFK session. AFK only ends with `.afk off` |
+| `.afkadd <message>`, `.afklist`, `.afk<number>` | Save reusable AFK messages, list them, and activate one (e.g. `.afk2`) |
+
+Anti-link limits: links are found in message text and captions; shortened links (bit.ly, …) are judged by
+their own domain because Echo never opens links to find where they redirect (that would let anyone make
+the bot fetch arbitrary URLs). Allow a shortener's domain only if you trust everything behind it.
+
 ## 9. Testing `.photo` and `.soundsticker` in WhatsApp
 
 Automated tests (`npm test`) use a mock WhatsApp socket and do not prove the real WhatsApp flow.

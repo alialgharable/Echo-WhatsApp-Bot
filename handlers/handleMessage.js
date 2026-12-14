@@ -2,7 +2,7 @@ const fs = require("fs");
 const path = require("path");
 
 const { globalOwnerOnly, globalGroupOnly } = require("../config");
-const { isOwner } = require("../helper_commands/owners");
+const { isOwner, isPrimaryOwner } = require("../helper_commands/owners");
 const { prefix } = require("../helper_commands/settings");
 const { saveMessage } = require("../messagestore");
 const { isMediaEnabled } = require("../helper_commands/mediaMode");
@@ -35,7 +35,7 @@ function getText(msg) {
   return null;
 }
 
-module.exports = async (sock, msg) => {
+module.exports = async (sock, msg, commandOptions = {}) => {
   if (!msg || !msg.key) return;
   if (msg.key.remoteJid === "status@broadcast") return;
 
@@ -61,7 +61,15 @@ module.exports = async (sock, msg) => {
   const args = text.slice(prefix.length).trim().split(/\s+/);
   const commandName = args.shift().toLowerCase();
 
-  const command = commands[commandName];
+  let command = commands[commandName];
+  let selection;
+  if (!command) {
+    const afkSelection = commandName.match(/^afk(\d+)$/);
+    if (afkSelection) {
+      command = commands.afkN;
+      selection = afkSelection[1];
+    }
+  }
   if (!command) return;
 
   // Media mode check - must run BEFORE any command execution
@@ -99,6 +107,12 @@ module.exports = async (sock, msg) => {
     }
   }
 
+  if (command.primaryOwnerOnly && !(await isPrimaryOwner(sock, msg))) {
+    return sock.sendMessage(msg.key.remoteJid, {
+      text: "❌ This command is restricted to Echo’s primary owner."
+    });
+  }
+
   if (command.ownerOnly && !(await isOwner(sock, msg))) {
     return sock.sendMessage(msg.key.remoteJid, {
       text: "❌ This command is owner-only.",
@@ -112,7 +126,7 @@ module.exports = async (sock, msg) => {
   }
 
   try {
-    await command.run({ sock, msg, args });
+    await command.run({ ...commandOptions, sock, msg, args, selection });
   } catch (err) {
     console.error("COMMAND ERROR:", err);
   }

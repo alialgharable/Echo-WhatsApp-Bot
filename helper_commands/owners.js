@@ -50,4 +50,23 @@ async function isOwner(sock, msg, owners = config.owners) {
   return owners.includes(number);
 }
 
-module.exports = { isOwner, getSenderNumber, jidToNumber };
+/**
+ * Verify the first configured owner only. Used by commands that are reserved
+ * for Echo's primary owner without changing the shared isOwner policy.
+ */
+async function isPrimaryOwner(sock, msg, owners = config.owners) {
+  const primaryOwner = Array.isArray(owners) ? owners[0] : null;
+  if (typeof primaryOwner !== "string" || !primaryOwner || !msg?.key) return false;
+
+  let number;
+  if (msg.key.fromMe === true) {
+    const ownJid = sock?.user?.id || sock?.user?.lid;
+    if (!ownJid) return false;
+    number = await getSenderNumber(sock, { key: { participant: ownJid } });
+  } else {
+    number = await getSenderNumber(sock, msg);
+  }
+  return Boolean(number && number === primaryOwner);
+}
+
+module.exports = { isOwner, isPrimaryOwner, getSenderNumber, jidToNumber };

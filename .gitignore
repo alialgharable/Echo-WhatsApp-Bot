@@ -21,3 +21,10 @@ cooldown.json
 .mediamode
 .mediamode.tmp
 .vscode/
+
+# Runtime JSON data and atomic-write temporary files
+data/groups.json
+data/afk.json
+data/afk-messages.json
+*.json.*.tmp
+data/*.corrupt-*
